@@ -80,7 +80,6 @@ static bool IsDate(string s) => DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureI
 static bool IsTime(string s) => TimeOnly.TryParseExact(s, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 string[] Kinds = { "emergency", "leave", "teaching", "mission", "other" };
 string[] Roles = { "head", "proctor", "reserve" };
-string[] UserRoles = { "dean", "coordinator" };
 
 // Validates the editable part of the state. Returns an error message, or null when everything is fine.
 string? ValidateState(JsonObject s)
@@ -210,100 +209,11 @@ string NewTrack(JsonArray requests)
 }
 int NextSerial(JsonArray requests) => requests.Select(r => int.TryParse(S(r?["serial"]), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
-var loginFailures = new ConcurrentDictionary<string, (int Count, DateTime Until)>();
-bool Locked(ConcurrentDictionary<string, (int Count, DateTime Until)> d, string ip, int max) => d.TryGetValue(ip, out var f) && f.Count >= max && f.Until > DateTime.UtcNow;
-void Fail(ConcurrentDictionary<string, (int Count, DateTime Until)> d, string ip) =>
-    d.AddOrUpdate(ip, (1, DateTime.UtcNow.AddMinutes(10)), (_, old) => (old.Until > DateTime.UtcNow ? old.Count + 1 : 1, DateTime.UtcNow.AddMinutes(10)));
 var gate = app.Services.GetRequiredService<IWriteGate>(); // serialises every write to the single state row
 
 app.MapPublicEndpoints();
 
-// ---------- Admin: session & users ----------
-app.MapGet("/api/admin/session", (HttpContext c) => Results.Json(new
-{
-    authenticated = c.User.Identity?.IsAuthenticated == true,
-    username = c.User.Identity?.Name, name = UserName(c), role = c.User.FindFirst(ClaimTypes.Role)?.Value
-}));
-
-app.MapGet("/api/admin/needs-setup", async (HttpContext c, AppDb db) =>
-    Results.Json(new { needed = !await db.Users.AnyAsync(), requiresToken = !IsLocal(c) }));
-
-app.MapPost("/api/admin/setup", async (HttpContext c, AppDb db, UserInput u) =>
-{
-    var token = Environment.GetEnvironmentVariable("LEGAN_SETUP_TOKEN");
-    var remoteOk = !string.IsNullOrEmpty(token) && c.Request.Headers["X-Setup-Token"].ToString() == token;
-    if (!SameOrigin(c) || !(IsLocal(c) || remoteOk)) return Results.StatusCode(403);
-    if (await db.Users.AnyAsync()) return Results.Conflict(new { error = "Already configured", code = "configured" });
-    var username = (u.Username ?? "").Trim().ToLowerInvariant();
-    if (!Regex.IsMatch(username, @"^[a-z0-9._-]{3,32}$")) return Results.BadRequest(new { error = "Invalid username", code = "username" });
-    if (u.Password == null || u.Password.Length < 10) return Results.BadRequest(new { error = "Password must have 10+ characters", code = "weak" });
-    db.Users.Add(new AdminUser { Username = username, Name = (u.Name ?? "").Trim() is { Length: > 0 } nm ? nm[..Math.Min(nm.Length, 80)] : "العميد", Role = "dean", Hash = PasswordUtil.Hash(u.Password) });
-    await db.SaveChangesAsync();
-    return Results.Ok(new { ok = true });
-});
-
-app.MapPost("/api/admin/login", async (HttpContext c, AppDb db, Credentials cred) =>
-{
-    if (!SameOrigin(c)) return Results.StatusCode(403);
-    var ip = Ip(c);
-    if (Locked(loginFailures, ip, 5)) return Results.Json(new { error = "Too many attempts. Try again later.", code = "locked" }, statusCode: 429);
-    var username = (cred.Username ?? "").Trim().ToLowerInvariant();
-    var user = await db.Users.FirstOrDefaultAsync(x => x.Username == username);
-    if (user == null || cred.Password == null || !PasswordUtil.Verify(cred.Password, user.Hash))
-    {
-        Fail(loginFailures, ip);
-        return Results.Json(new { error = "Wrong username or password", code = "badpass" }, statusCode: 401);
-    }
-    loginFailures.TryRemove(ip, out _);
-    var claims = new[] { new Claim(ClaimTypes.Name, user.Username), new Claim(ClaimTypes.Role, user.Role), new Claim("display", user.Name) };
-    await c.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)));
-    return Results.Ok(new { ok = true });
-});
-
-app.MapPost("/api/admin/logout", async (HttpContext c) => { await c.SignOutAsync(); return Results.Ok(); }).RequireAuthorization();
-
-app.MapPost("/api/admin/password", async (HttpContext c, AppDb db, PasswordChange input) =>
-{
-    if (!SameOrigin(c)) return Results.StatusCode(403);
-    var user = await db.Users.FirstOrDefaultAsync(x => x.Username == c.User.Identity!.Name);
-    if (user == null || input.Current == null || !PasswordUtil.Verify(input.Current, user.Hash)) return Results.Json(new { error = "Wrong password", code = "badpass" }, statusCode: 400);
-    if (input.Next == null || input.Next.Length < 10) return Results.BadRequest(new { error = "Password must have 10+ characters", code = "weak" });
-    user.Hash = PasswordUtil.Hash(input.Next);
-    await db.SaveChangesAsync();
-    return Results.Ok(new { ok = true });
-}).RequireAuthorization();
-
-app.MapGet("/api/admin/users", async (AppDb db) =>
-    Results.Json(await db.Users.OrderBy(u => u.Id).Select(u => new { u.Id, u.Username, u.Name, u.Role }).ToListAsync())).RequireAuthorization();
-
-app.MapPost("/api/admin/users", async (HttpContext c, AppDb db, UserInput u) =>
-{
-    if (!SameOrigin(c)) return Results.StatusCode(403);
-    if (!c.User.IsInRole("dean")) return Results.StatusCode(403);
-    var username = (u.Username ?? "").Trim().ToLowerInvariant();
-    var name = (u.Name ?? "").Trim();
-    if (!Regex.IsMatch(username, @"^[a-z0-9._-]{3,32}$")) return Results.BadRequest(new { error = "Invalid username", code = "username" });
-    if (name.Length is 0 or > 80) return Results.BadRequest(new { error = "Name is required", code = "name" });
-    if (!UserRoles.Contains(u.Role ?? "")) return Results.BadRequest(new { error = "Invalid role", code = "role" });
-    if (u.Password == null || u.Password.Length < 10) return Results.BadRequest(new { error = "Password must have 10+ characters", code = "weak" });
-    if (await db.Users.AnyAsync(x => x.Username == username)) return Results.Conflict(new { error = "Username exists", code = "exists" });
-    db.Users.Add(new AdminUser { Username = username, Name = name, Role = u.Role!, Hash = PasswordUtil.Hash(u.Password) });
-    await db.SaveChangesAsync();
-    return Results.Ok(new { ok = true });
-}).RequireAuthorization();
-
-app.MapDelete("/api/admin/users/{id:int}", async (HttpContext c, AppDb db, int id) =>
-{
-    if (!SameOrigin(c)) return Results.StatusCode(403);
-    if (!c.User.IsInRole("dean")) return Results.StatusCode(403);
-    var user = await db.Users.FindAsync(id);
-    if (user == null) return Results.NotFound();
-    if (user.Username == c.User.Identity!.Name) return Results.BadRequest(new { error = "You cannot delete yourself", code = "self" });
-    if (user.Role == "dean" && await db.Users.CountAsync(x => x.Role == "dean") <= 1) return Results.BadRequest(new { error = "At least one dean is required", code = "lastdean" });
-    db.Users.Remove(user);
-    await db.SaveChangesAsync();
-    return Results.Ok(new { ok = true });
-}).RequireAuthorization();
+app.MapAdminAuthEndpoints();
 
 // ---------- Admin: schedule state ----------
 app.MapGet("/api/admin/state", async (AppDb db) => Results.Json(Parse((await db.State.FindAsync(1))!.Json))).RequireAuthorization();
@@ -607,27 +517,3 @@ app.Run();
 
 // ---------- Types ----------
 public partial class Program;
-
-
-static class PasswordUtil
-{
-    const int Iterations = 210000;
-    public static string Hash(string password)
-    {
-        var salt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
-        var hash = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, System.Security.Cryptography.HashAlgorithmName.SHA256, 32);
-        return Convert.ToBase64String(salt) + ":" + Convert.ToBase64String(hash);
-    }
-    public static bool Verify(string password, string stored)
-    {
-        try
-        {
-            var parts = stored.Split(':');
-            var salt = Convert.FromBase64String(parts[0]);
-            var expected = Convert.FromBase64String(parts[1]);
-            var actual = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, System.Security.Cryptography.HashAlgorithmName.SHA256, 32);
-            return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
-        }
-        catch { return false; }
-    }
-}

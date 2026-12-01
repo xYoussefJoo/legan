@@ -1,3 +1,4 @@
+using Legan.Application.Admin;
 using Legan.Application.Public;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,6 +13,13 @@ public static class DependencyInjection
         services.AddScoped<GetMemberSchedule>();
         services.AddScoped<TrackRequest>();
         services.AddScoped<SubmitRequest>();
+        services.AddScoped<NeedsSetup>();
+        services.AddScoped<Setup>();
+        services.AddScoped<Login>();
+        services.AddScoped<ChangePassword>();
+        services.AddScoped<ListUsers>();
+        services.AddScoped<CreateUser>();
+        services.AddScoped<DeleteUser>();
         return services;
     }
 }
