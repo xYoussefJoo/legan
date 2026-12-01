@@ -1,0 +1,35 @@
+{
+  "base": "http://localhost:5190",
+  "at": "2026-12-01T18:48:58.595Z",
+  "warmup": 20,
+  "runs": 10,
+  "calls": 200,
+  "note": "new build; mean of 2 alternating A/B rounds (each the median of 5 runs)",
+  "results": {
+    "GET /api/public/schedule": {
+      "p50": 15.54,
+      "p95": 22.25,
+      "p99": 30.36
+    },
+    "POST /api/public/me": {
+      "p50": 7.29,
+      "p95": 11.31,
+      "p99": 14.91
+    },
+    "GET /api/admin/state": {
+      "p50": 13.5,
+      "p95": 17.36,
+      "p99": 21.09
+    },
+    "PUT /api/admin/state": {
+      "p50": 54.61,
+      "p95": 71.06,
+      "p99": 93.14
+    },
+    "GET /api/admin/audit": {
+      "p50": 1.5,
+      "p95": 2.25,
+      "p99": 2.9
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "base": "http://localhost:5191",
+  "at": "2026-12-01T18:47:18.943Z",
+  "warmup": 20,
+  "runs": 10,
+  "calls": 200,
+  "note": "pre-refactor build (tag pre-refactor) measured in the same session, alternating with the new build",
+  "results": {
+    "GET /api/public/schedule": {
+      "p50": 18.17,
+      "p95": 24.46,
+      "p99": 28.81
+    },
+    "POST /api/public/me": {
+      "p50": 8.27,
+      "p95": 13.43,
+      "p99": 17.91
+    },
+    "GET /api/admin/state": {
+      "p50": 11.56,
+      "p95": 15.09,
+      "p99": 16.85
+    },
+    "PUT /api/admin/state": {
+      "p50": 65.51,
+      "p95": 85.53,
+      "p99": 154.36
+    },
+    "GET /api/admin/audit": {
+      "p50": 1.56,
+      "p95": 2.22,
+      "p99": 2.84
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "tool": "Lighthouse 13.6.0 via Edge headless; mobile = simulated Slow 4G + 4x CPU",
+  "url": "http://localhost:5190/",
+  "mobile": {
+    "scores": {
+      "performance": 81,
+      "accessibility": 96,
+      "best-practices": 100,
+      "seo": 100,
+      "agentic-browsing": 50
+    },
+    "LCP": 3458.2588499999993,
+    "FCP": 1849.28725,
+    "TBT": 374,
+    "CLS": 0,
+    "SI": 1936.0038311155668,
+    "bytes": 591047,
+    "requests": 33
+  },
+  "desktop": {
+    "scores": {
+      "performance": 97,
+      "accessibility": 97,
+      "best-practices": 100,
+      "seo": 100,
+      "agentic-browsing": 100
+    },
+    "LCP": 1195.1143499999998,
+    "FCP": 677.46435,
+    "TBT": 0,
+    "CLS": 0.0004706264458304719,
+    "SI": 908.4069683492703,
+    "bytes": 591047,
+    "requests": 33
+  }
+}
