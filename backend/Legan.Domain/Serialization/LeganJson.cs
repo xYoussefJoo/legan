@@ -22,6 +22,7 @@ public static class LeganJson
         o.Converters.Add(new LenientIntConverter());
         o.Converters.Add(new LenientDoubleConverter());
         o.Converters.Add(new LenientBoolConverter());
+        o.Converters.Add(new SharedScalarElementConverter());
         o.MakeReadOnly();
         return o;
     }
@@ -41,7 +42,7 @@ public static class LeganJson
             };
             p.ShouldSerialize = (obj, value) =>
                 value is JsonElement e ? e.ValueKind != JsonValueKind.Undefined
-                : value is not null || ((JsonEntity)obj).NullKeys.Contains(name);
+                : value is not null || ((JsonEntity)obj).IsExplicitNull(name);
         }
     }
 
@@ -51,6 +52,16 @@ public static class LeganJson
         try { return node.Deserialize<T>(Options) ?? throw new JsonException("Expected an object"); }
         catch (InvalidOperationException ex) { throw new JsonException(ex.Message, ex); }
     }
+
+    // Same as Read<T>(JsonNode), straight from stored text (one parse instead of two).
+    public static T Read<T>(string json)
+    {
+        try { return JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Expected an object"); }
+        catch (InvalidOperationException ex) { throw new JsonException(ex.Message, ex); }
+    }
+
+    // Stored text of a document (same text as ToNode(value).ToJsonString(), in one pass).
+    public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
 
     public static JsonObject ToNode<T>(T value) => JsonSerializer.SerializeToNode(value, Options)!.AsObject();
 

@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Legan.Application.Abstractions;
 using Legan.Domain.History;
 using Legan.Domain.Schedule;
@@ -11,7 +10,7 @@ public sealed class JsonRowScheduleRepository(AppDb db, ISeedSource seed, IClock
 {
     const int StateId = 1, ArchiveId = 2, AuditId = 3;
 
-    public async Task<ScheduleState> GetStateAsync() => LeganJson.Read<ScheduleState>(JsonNode.Parse((await db.State.FindAsync(StateId))!.Json)!);
+    public async Task<ScheduleState> GetStateAsync() => LeganJson.Read<ScheduleState>((await db.State.FindAsync(StateId))!.Json);
 
     public void StageState(ScheduleState state) => Stage(StateId, state);
 
@@ -31,12 +30,12 @@ public sealed class JsonRowScheduleRepository(AppDb db, ISeedSource seed, IClock
         var row = await db.State.FindAsync(id);
         if (row == null)
         {
-            row = new StateRow { Id = id, Json = LeganJson.ToNode(create()).ToJsonString() };
+            row = new StateRow { Id = id, Json = LeganJson.Write(create()) };
             db.State.Add(row);
             await db.SaveChangesAsync();
         }
-        return LeganJson.Read<T>(JsonNode.Parse(row.Json)!);
+        return LeganJson.Read<T>(row.Json);
     }
 
-    void Stage<T>(int id, T document) => db.State.Find(id)!.Json = LeganJson.ToNode(document).ToJsonString();
+    void Stage<T>(int id, T document) => db.State.Find(id)!.Json = LeganJson.Write(document);
 }

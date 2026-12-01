@@ -110,6 +110,18 @@ public class AdminStateTests
         await AssertInvalid(await admin.PutState(s), null);
     }
 
+    // Responses carry Arabic as raw UTF-8 (ASP.NET's response encoder), not as \uXXXX escapes: same bytes as before, ~25% smaller.
+    [Fact]
+    public async Task Get_state_writes_arabic_unescaped()
+    {
+        using var f = new LeganFactory();
+        var r = await (await f.AdminAsync()).GetAsync("/api/admin/state");
+        var text = await r.Content.ReadAsStringAsync();
+        Assert.Contains((string)SeedData.Load()["settings"]!["title"]!, text);
+        Assert.DoesNotContain("\\u06", text);
+        Assert.Equal("application/json; charset=utf-8", r.Content.Headers.ContentType!.ToString());
+    }
+
     [Fact]
     public async Task Get_state_equals_seed()
     {

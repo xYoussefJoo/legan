@@ -7,9 +7,14 @@ namespace Legan.Domain.Serialization;
 // NullKeys remembers modelled fields that arrived as an explicit null, so "null" and "missing" both survive a round trip.
 public abstract class JsonEntity
 {
+    HashSet<string>? _nullKeys;
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 
+    // Created on first use: most entities have no explicit nulls.
     [JsonIgnore]
-    public HashSet<string> NullKeys { get; } = new();
+    public HashSet<string> NullKeys => _nullKeys ??= new();
+
+    internal bool IsExplicitNull(string name) => _nullKeys?.Contains(name) == true;
 }

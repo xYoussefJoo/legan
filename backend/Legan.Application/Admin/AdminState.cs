@@ -8,10 +8,10 @@ using Legan.Domain.Serialization;
 
 namespace Legan.Application.Admin;
 
-// The full editable state, as the admin screens load it.
+// The full editable state, as the admin screens load it. Serialise it with LeganJson.Options.
 public sealed class GetAdminState(IScheduleRepository repo)
 {
-    public async Task<JsonObject> ExecuteAsync() => LeganJson.ToNode(await repo.GetStateAsync());
+    public Task<ScheduleState> ExecuteAsync() => repo.GetStateAsync();
 }
 
 // Saves the admin's edited state: validate → rev check → audit diff → save. Only the editable sections are copied;

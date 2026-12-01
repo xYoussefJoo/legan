@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Legan.Domain.Schedule;
 using Legan.Domain.Serialization;
@@ -29,11 +30,20 @@ public static class AssignmentDiff
         foreach (var a in newList) { var k = Key(a); seen[k] = seen.GetValueOrDefault(k) + 1; if (seen[k] > oldCount.GetValueOrDefault(k)) added.Add(a); }
         seen.Clear();
         foreach (var a in oldList) { var k = Key(a); seen[k] = seen.GetValueOrDefault(k) + 1; if (seen[k] > newCount.GetValueOrDefault(k)) removed.Add(a); }
-        var other = Sections.Where(x => !JsonNode.DeepEquals(LeganJson.ToNodeOrNull(x.Get(before)), LeganJson.ToNodeOrNull(x.Get(after)))).ToList();
+        var other = Sections.Where(x => !SameSection(x.Get(before), x.Get(after))).ToList();
         if (added.Count == 0 && removed.Count == 0 && other.Count == 0) return null;
         var text = note.Length > 0 ? note : added.Count + removed.Count > 0 ? "تعديل التكليفات" : "تعديل البيانات";
         if (other.Count > 0) text += " · تغيّر: " + string.Join("، ", other.Select(x => x.Label));
         return new AuditChange(added.Count + removed.Count > 0 ? "assign" : "data", text, Rows(after, added), Rows(before, removed));
+    }
+
+    // Identical serialised bytes mean equal (the common case on a save); otherwise compare by value, ignoring key order.
+    static bool SameSection(object? before, object? after)
+    {
+        if (ReferenceEquals(before, after)) return true;
+        var a = JsonSerializer.SerializeToUtf8Bytes(before, LeganJson.Options);
+        var b = JsonSerializer.SerializeToUtf8Bytes(after, LeganJson.Options);
+        return a.AsSpan().SequenceEqual(b) || JsonNode.DeepEquals(JsonNode.Parse(a), JsonNode.Parse(b));
     }
 
     static string Key(Assignment? a) => $"{a?.SessionId ?? ""}|{a?.StaffId ?? ""}|{a?.Role ?? ""}|{Text(a?.Room)}|{Text(a?.Cls)}";

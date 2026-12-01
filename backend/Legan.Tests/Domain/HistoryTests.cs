@@ -127,6 +127,17 @@ public class HistoryTests
     }
 
     [Fact]
+    public void Compare_ignores_key_order_of_unknown_fields()
+    {
+        var a = SeedData.Load(); var b = SeedData.Load();
+        a.Arr("staff")[0]!["x1"] = 1; a.Arr("staff")[0]!["x2"] = 2;
+        b.Arr("staff")[0]!["x2"] = 2; b.Arr("staff")[0]!["x1"] = 1;
+        Assert.Null(AssignmentDiff.Compare(LeganJson.Read<ScheduleState>(a), LeganJson.Read<ScheduleState>(b), ""));
+        b.Arr("staff")[0]!["x1"] = 3;
+        Assert.Equal("تعديل البيانات · تغيّر: الأعضاء", AssignmentDiff.Compare(LeganJson.Read<ScheduleState>(a), LeganJson.Read<ScheduleState>(b), "")!.Text);
+    }
+
+    [Fact]
     public void Compare_counts_duplicates_as_a_multiset()
     {
         var after = Seed();

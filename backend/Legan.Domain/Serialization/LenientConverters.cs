@@ -61,3 +61,26 @@ public sealed class LenientBoolConverter : JsonConverter<bool>
 
     public override void Write(Utf8JsonWriter w, bool value, JsonSerializerOptions o) => w.WriteBooleanValue(value);
 }
+
+// Raw values (assignment room/class, room classes, …) repeat thousands of times per document. Small scalars are
+// parsed once and shared; a JsonElement is immutable, so sharing is safe. Objects, arrays and long values parse normally.
+public sealed class SharedScalarElementConverter : JsonConverter<JsonElement>
+{
+    const int MaxRawLength = 64, MaxCached = 10000;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonElement> Cache = new();
+
+    public override bool HandleNull => true;
+
+    public override JsonElement Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
+    {
+        if (r.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray || r.HasValueSequence || r.ValueSpan.Length > MaxRawLength)
+            return JsonElement.ParseValue(ref r);
+        var key = (char)('A' + (int)r.TokenType) + Encoding.UTF8.GetString(r.ValueSpan);
+        if (Cache.TryGetValue(key, out var shared)) return shared;
+        var e = JsonElement.ParseValue(ref r);
+        if (Cache.Count < MaxCached) Cache.TryAdd(key, e);
+        return e;
+    }
+
+    public override void Write(Utf8JsonWriter w, JsonElement value, JsonSerializerOptions o) => value.WriteTo(w);
+}
