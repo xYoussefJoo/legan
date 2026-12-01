@@ -23,6 +23,14 @@ public static class DependencyInjection
         services.AddScoped<GetAdminState>();
         services.AddScoped<SaveAdminState>();
         services.AddScoped<ResetState>();
+        services.AddScoped<GetPendingSummary>();
+        services.AddScoped<RecordAdminRequest>();
+        services.AddScoped<DecideRequest>();
+        services.AddScoped<ListArchive>();
+        services.AddScoped<GetArchiveItem>();
+        services.AddScoped<CreateArchive>();
+        services.AddScoped<DeleteArchive>();
+        services.AddScoped<GetAuditLog>();
         return services;
     }
 }
