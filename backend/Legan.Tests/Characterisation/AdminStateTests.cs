@@ -49,7 +49,7 @@ public class AdminStateTests
         ["subjname"] = new(s => Subj0(s)["name"] = "", _ => "Invalid subject name"),
         ["subjlong"] = new(s => Subj0(s)["code"] = new string('c', 41), s => "Subject field too long: " + Name(Subj0(s))),
         ["subjprof"] = new(s => Subj0(s)["professorId"] = "nobody", s => "Unknown professor for subject: " + Name(Subj0(s))),
-        ["subjectsobject"] = new(s => s["subjects"] = new JsonObject(), _ => "Invalid subjects", ShapeCase: true),
+        ["subjectsobject"] = new(s => s["subjects"] = new JsonObject(), _ => "Invalid subjects"),
         ["busystaff"] = new(s => s.Arr("busy").Add(new JsonObject { ["staffId"] = "nobody" }), _ => "Invalid busy block"),
         ["busynodate"] = new(s => s.Arr("busy").Add(new JsonObject { ["staffId"] = (string)Staff0(s)["id"]! }), _ => "Busy block needs a date or weekdays"),
         ["busydate"] = new(s => s.Arr("busy").Add(new JsonObject { ["staffId"] = (string)Staff0(s)["id"]!, ["weekdays"] = new JsonArray(1), ["dateFrom"] = "bad" }), _ => "Invalid busy date"),
@@ -95,6 +95,7 @@ public class AdminStateTests
     [InlineData("daysstring")]
     [InlineData("factorabc")]
     [InlineData("sessionsobject")]
+    [InlineData("factornan")]
     public async Task Put_malformed_payloads_never_500(string kind)
     {
         using var f = new LeganFactory();
@@ -106,6 +107,7 @@ public class AdminStateTests
             case "daysstring": s["rooms"] = new JsonArray(new JsonObject { ["name"] = "A", ["days"] = "x" }); break;
             case "factorabc": Staff0(s)["factor"] = "abc"; break;
             case "sessionsobject": s["sessions"] = new JsonObject(); break;
+            case "factornan": Staff0(s)["factor"] = "NaN"; break;
         }
         await AssertInvalid(await admin.PutState(s), null);
     }
@@ -120,6 +122,73 @@ public class AdminStateTests
         Assert.Contains((string)SeedData.Load()["settings"]!["title"]!, text);
         Assert.DoesNotContain("\\u06", text);
         Assert.Equal("application/json; charset=utf-8", r.Content.Headers.ContentType!.ToString());
+    }
+
+    // The old server stored any value in fields it never validated; the same PUT must still succeed and keep the value.
+    [Theory]
+    [InlineData("active0")]
+    [InlineData("canHeadOn")]
+    [InlineData("hoursEmpty")]
+    [InlineData("hoursNaN")]
+    [InlineData("proctorsEmpty")]
+    [InlineData("weekdaysText")]
+    [InlineData("headTitlesText")]
+    [InlineData("publicNames0")]
+    [InlineData("relaxYes")]
+    [InlineData("locked1")]
+    [InlineData("roundObject")]
+    [InlineData("titleObject")]
+    public async Task Put_accepts_values_the_old_server_accepted(string kind)
+    {
+        using var f = new LeganFactory();
+        var admin = await f.AdminAsync();
+        var s = await admin.GetState();
+        switch (kind)
+        {
+            case "active0": Staff0(s)["active"] = 0; break;
+            case "canHeadOn": Staff0(s)["canHead"] = "on"; break;
+            case "hoursEmpty": Subj0(s)["hours"] = ""; break;
+            case "hoursNaN": Subj0(s)["hours"] = "NaN"; break;
+            case "proctorsEmpty": s.Arr("rooms")[0]!["proctors"] = ""; break;
+            case "weekdaysText": s.Arr("busy").Add(new JsonObject { ["staffId"] = (string)Staff0(s)["id"]!, ["weekdays"] = new JsonArray("x", null) }); break;
+            case "headTitlesText": s["settings"]!["headTitles"] = "x"; break;
+            case "publicNames0": s["settings"]!["publicNames"] = 0; break;
+            case "relaxYes": s["settings"]!["relax"] = "yes"; break;
+            case "locked1": s.Arr("assignments")[0]!["locked"] = 1; break;
+            case "roundObject": Sess0(s)["round"] = new JsonObject { ["n"] = 1 }; break;
+            case "titleObject": Staff0(s)["title"] = new JsonObject { ["x"] = 1 }; break;
+        }
+        var r = await admin.PutState(s);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var after = await admin.GetState();
+        foreach (var k in new[] { "settings", "staff", "rooms", "sessions", "assignments", "busy", "subjects" })
+            JsonAssert.Equal(s[k], after[k]);
+        Assert.Equal(HttpStatusCode.OK, (await f.Client().GetAsync("/api/public/schedule")).StatusCode);
+    }
+
+    // A database the old server wrote with such a value must keep working (spec anti-goal: never break an existing legan.db).
+    [Fact]
+    public async Task Stored_unvalidated_values_do_not_break_the_app()
+    {
+        using var f = new LeganFactory();
+        var admin = await f.AdminAsync();
+        var s = await admin.GetState();
+        s["settings"]!["relax"] = "yes";
+        Staff0(s)["active"] = "yes";
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + f.DbPath))
+        {
+            conn.Open();
+            var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE State SET Json = $j WHERE Id = 1";
+            cmd.Parameters.AddWithValue("$j", s.ToJsonString());
+            Assert.Equal(1, cmd.ExecuteNonQuery());
+        }
+        Assert.Equal(HttpStatusCode.OK, (await f.Client().GetAsync("/api/public/schedule")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await f.Client().Post("/api/public/me", new { code = (string)Staff0(s)["code"]! })).StatusCode);
+        var stored = await admin.GetState();
+        Assert.Equal("yes", (string)stored["settings"]!["relax"]!);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutState(stored)).StatusCode);
+        Assert.Equal("yes", (string)(await admin.GetState())["settings"]!["relax"]!);
     }
 
     [Fact]

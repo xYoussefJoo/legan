@@ -21,7 +21,7 @@ public sealed class SaveAdminState(IScheduleRepository repo, IWriteGate gate, IC
     public async Task<Result<int>> ExecuteAsync(JsonObject body, string actor)
     {
         ScheduleState incoming;
-        try { incoming = LeganJson.Read<ScheduleState>(body); }
+        try { incoming = LeganJson.ReadTolerant<ScheduleState>(body); }
         catch (JsonException) { return Failure.Invalid("Invalid data"); }
         var problem = ScheduleValidator.Validate(incoming);
         if (problem != null) return Failure.Invalid(problem);

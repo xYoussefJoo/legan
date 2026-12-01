@@ -40,9 +40,10 @@ public sealed class LenientDoubleConverter : JsonConverter<double>
 {
     public override double Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o)
     {
-        if (r.TokenType == JsonTokenType.Number) return r.GetDouble();
-        if (r.TokenType == JsonTokenType.String && double.TryParse(r.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
-        throw new JsonException("Expected a number");
+        // NaN and infinities parse but cannot be written back as JSON numbers.
+        if (r.TokenType == JsonTokenType.Number && r.TryGetDouble(out var d) && double.IsFinite(d)) return d;
+        if (r.TokenType == JsonTokenType.String && double.TryParse(r.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out d) && double.IsFinite(d)) return d;
+        throw new JsonException("Expected a finite number");
     }
 
     public override void Write(Utf8JsonWriter w, double value, JsonSerializerOptions o) => w.WriteNumberValue(value);

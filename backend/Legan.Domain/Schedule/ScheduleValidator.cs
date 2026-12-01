@@ -65,12 +65,15 @@ public static class ScheduleValidator
                 if (prof.Length > 0 && !staffIds.Contains(prof)) return "Unknown professor for subject: " + name;
             }
         }
+        // A subjects value kept raw by ReadTolerant is not an array.
+        else if (Kept(s, "subjects") is { ValueKind: not JsonValueKind.Null }) return "Invalid subjects";
         foreach (var b in busy)
         {
             if (b is null || !staffIds.Contains(b.StaffId ?? "")) return "Invalid busy block";
             var from = b.DateFrom ?? ""; var to = b.DateTo ?? "";
-            var weekly = b.Weekdays is { Count: > 0 };
-            var listed = b.Dates is { Count: > 0 };
+            // Only the list length was ever checked, so a kept raw array (e.g. ["x"]) still counts.
+            var weekly = b.Weekdays is { Count: > 0 } || Kept(b, "weekdays") is { ValueKind: JsonValueKind.Array } w && w.GetArrayLength() > 0;
+            var listed = b.Dates is { Count: > 0 } || Kept(b, "dates") is { ValueKind: JsonValueKind.Array } d && d.GetArrayLength() > 0;
             if (!weekly && !listed && !IsDate(from)) return "Busy block needs a date or weekdays";
             if (from.Length > 0 && !IsDate(from) || to.Length > 0 && !IsDate(to)) return "Invalid busy date";
             var st = b.Start ?? ""; var en = b.End ?? "";
@@ -93,6 +96,9 @@ public static class ScheduleValidator
         if (Present(site) && (site.ValueKind != JsonValueKind.Object || JsonNode.Parse(site.GetRawText())!.ToJsonString().Length > 400000)) return "Site texts too long";
         return null;
     }
+
+    // The raw value LeganJson.ReadTolerant kept for a modelled field that did not fit its type, if any.
+    static JsonElement? Kept(JsonEntity e, string key) => e.Extra?.TryGetValue(key, out var raw) == true ? raw : null;
 
     static bool Present(JsonElement e) => e.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null);
 

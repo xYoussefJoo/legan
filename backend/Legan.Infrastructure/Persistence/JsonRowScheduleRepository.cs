@@ -6,11 +6,12 @@ using Legan.Domain.Serialization;
 namespace Legan.Infrastructure.Persistence;
 
 // Stores each document as JSON text in its State row. Project 2 replaces this class with real tables.
+// Reads are tolerant: a value the original server stored in a field it never checked is kept, never fatal.
 public sealed class JsonRowScheduleRepository(AppDb db, ISeedSource seed, IClock clock) : IScheduleRepository
 {
     const int StateId = 1, ArchiveId = 2, AuditId = 3;
 
-    public async Task<ScheduleState> GetStateAsync() => LeganJson.Read<ScheduleState>((await db.State.FindAsync(StateId))!.Json);
+    public async Task<ScheduleState> GetStateAsync() => LeganJson.ReadTolerant<ScheduleState>((await db.State.FindAsync(StateId))!.Json);
 
     public void StageState(ScheduleState state) => Stage(StateId, state);
 
@@ -34,7 +35,7 @@ public sealed class JsonRowScheduleRepository(AppDb db, ISeedSource seed, IClock
             db.State.Add(row);
             await db.SaveChangesAsync();
         }
-        return LeganJson.Read<T>(row.Json);
+        return LeganJson.ReadTolerant<T>(row.Json);
     }
 
     void Stage<T>(int id, T document) => db.State.Find(id)!.Json = LeganJson.Write(document);

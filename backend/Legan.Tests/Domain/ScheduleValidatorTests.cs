@@ -12,7 +12,7 @@ public class ScheduleValidatorTests
     // Same mutations and messages as the HTTP-level AdminStateTests; shape cases cannot be typed, so they are skipped here.
     public static TheoryData<string> TypedCases => new(AdminStateTests.Cases.Where(c => !c.Value.ShapeCase).Select(c => c.Key));
 
-    static string? Validate(JsonObject s) => ScheduleValidator.Validate(LeganJson.Read<ScheduleState>(s));
+    static string? Validate(JsonObject s) => ScheduleValidator.Validate(LeganJson.ReadTolerant<ScheduleState>(s));
 
     [Theory]
     [MemberData(nameof(TypedCases))]

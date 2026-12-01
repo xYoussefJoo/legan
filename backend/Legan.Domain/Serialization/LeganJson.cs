@@ -41,8 +41,13 @@ public static class LeganJson
                 set(obj, value);
             };
             p.ShouldSerialize = (obj, value) =>
-                value is JsonElement e ? e.ValueKind != JsonValueKind.Undefined
-                : value is not null || ((JsonEntity)obj).IsExplicitNull(name);
+            {
+                var entity = (JsonEntity)obj;
+                var write = value is JsonElement e ? e.ValueKind != JsonValueKind.Undefined : value is not null || entity.IsExplicitNull(name);
+                // A raw value kept by ReadTolerant gives way to a value set since (extension data is written last).
+                if (write) entity.Extra?.Remove(name);
+                return write;
+            };
         }
     }
 
@@ -59,6 +64,12 @@ public static class LeganJson
         try { return JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Expected an object"); }
         catch (InvalidOperationException ex) { throw new JsonException(ex.Message, ex); }
     }
+
+    // Like Read<T>, but a value that does not fit its modelled field is kept raw (field reads as missing, value written
+    // back unchanged) instead of failing — the original server stored such values. Throws only on invalid JSON text
+    // or a document whose root does not fit.
+    public static T ReadTolerant<T>(string json) => TolerantReader.Read<T>(json);
+    public static T ReadTolerant<T>(JsonNode node) => TolerantReader.Read<T>(node);
 
     // Stored text of a document (same text as ToNode(value).ToJsonString(), in one pass).
     public static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
