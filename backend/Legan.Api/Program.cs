@@ -3,6 +3,10 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Legan.Application.Abstractions;
+using Legan.Domain.Users;
+using Legan.Infrastructure;
+using Legan.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -14,7 +18,7 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseWebRoot("wwwroot");
-builder.Services.AddDbContext<AppDb>((sp, o) => o.UseSqlite(sp.GetRequiredService<IConfiguration>().GetConnectionString("Legan") ?? "Data Source=legan.db"));
+builder.Services.AddLeganInfrastructure(builder.Environment.ContentRootPath);
 builder.Services.AddResponseCompression(o => { o.EnableForHttps = true; });
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
@@ -61,11 +65,7 @@ app.UseAuthorization();
 
 using (var scope = app.Services.CreateScope())
 {
-    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
-    db.Database.EnsureCreated();
-    if (!db.State.Any())
-        db.State.Add(new StateRow { Id = 1, Json = File.ReadAllText(Path.Combine(app.Environment.ContentRootPath, "seed.json")) });
-    db.SaveChanges();
+    DbInitializer.EnsureSeeded(scope.ServiceProvider.GetRequiredService<AppDb>(), scope.ServiceProvider.GetRequiredService<ISeedSource>());
 }
 
 // ---------- Helpers ----------
@@ -222,7 +222,7 @@ bool Locked(ConcurrentDictionary<string, (int Count, DateTime Until)> d, string 
 void Fail(ConcurrentDictionary<string, (int Count, DateTime Until)> d, string ip) =>
     d.AddOrUpdate(ip, (1, DateTime.UtcNow.AddMinutes(10)), (_, old) => (old.Until > DateTime.UtcNow ? old.Count + 1 : 1, DateTime.UtcNow.AddMinutes(10)));
 string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-var gate = new SemaphoreSlim(1, 1); // serialises every write to the single state row
+var gate = app.Services.GetRequiredService<IWriteGate>(); // serialises every write to the single state row
 
 JsonObject? FindStaffByCode(JsonObject state, string? code)
 {
@@ -742,21 +742,6 @@ record AdminRequestInput(string? StaffId, string? Kind, string? DateFrom, string
 record DecisionInput(string? Status, string? Note);
 record ResetInput(string? Scope);
 record ArchiveInput(string? Name, string? Note);
-
-class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
-{
-    public DbSet<StateRow> State => Set<StateRow>();
-    public DbSet<AdminUser> Users => Set<AdminUser>();
-}
-class StateRow { public int Id { get; set; } public string Json { get; set; } = "{}"; }
-class AdminUser
-{
-    public int Id { get; set; }
-    public string Username { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string Role { get; set; } = "coordinator";
-    public string Hash { get; set; } = "";
-}
 
 static class PasswordUtil
 {
