@@ -77,7 +77,8 @@ public class AdminStateTests
         var s = await admin.GetState();
         var c = Cases[name];
         c.Mutate(s);
-        await AssertInvalid(await admin.PutState(s), c.Message(s));
+        // Shape cases cannot be represented by the typed model; they only need "400 + code invalid" (spec call #2).
+        await AssertInvalid(await admin.PutState(s), c.ShapeCase ? null : c.Message(s));
     }
 
     [Fact]

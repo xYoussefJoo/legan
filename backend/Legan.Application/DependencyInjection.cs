@@ -20,6 +20,9 @@ public static class DependencyInjection
         services.AddScoped<ListUsers>();
         services.AddScoped<CreateUser>();
         services.AddScoped<DeleteUser>();
+        services.AddScoped<GetAdminState>();
+        services.AddScoped<SaveAdminState>();
+        services.AddScoped<ResetState>();
         return services;
     }
 }

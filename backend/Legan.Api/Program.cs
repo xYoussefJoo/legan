@@ -79,88 +79,6 @@ static string S(JsonNode? n) => n?.ToString() ?? "";
 static bool IsDate(string s) => DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 static bool IsTime(string s) => TimeOnly.TryParseExact(s, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 string[] Kinds = { "emergency", "leave", "teaching", "mission", "other" };
-string[] Roles = { "head", "proctor", "reserve" };
-
-// Validates the editable part of the state. Returns an error message, or null when everything is fine.
-string? ValidateState(JsonObject s)
-{
-    if (s["staff"] is not JsonArray staff || s["sessions"] is not JsonArray sessions || s["assignments"] is not JsonArray assignments
-        || s["rooms"] is not JsonArray rooms || s["busy"] is not JsonArray busy || s["settings"] is not JsonObject settings)
-        return "Missing sections";
-    if (staff.Count > 3000 || sessions.Count > 5000 || assignments.Count > 60000 || busy.Count > 20000 || rooms.Count > 500) return "Too much data";
-    var staffIds = new HashSet<string>(); var codes = new HashSet<string>();
-    foreach (var n in staff)
-    {
-        if (n is not JsonObject p) return "Invalid staff";
-        var id = S(p["id"]); var name = S(p["name"]).Trim(); var code = S(p["code"]);
-        if (id.Length is 0 or > 40 || !staffIds.Add(id)) return "Invalid or duplicate staff id";
-        if (name.Length is 0 or > 160) return "Invalid staff name: " + id;
-        if (!Regex.IsMatch(code, @"^\d{6}$") || !codes.Add(code)) return "Invalid or duplicate access code: " + name;
-        if (S(p["title"]).Length > 80 || S(p["dept"]).Length > 120 || S(p["phone"]).Length > 30) return "Staff field too long: " + name;
-        if (!double.TryParse(S(p["factor"]), NumberStyles.Float, CultureInfo.InvariantCulture, out var f) || f < 0.1 || f > 3) return "Load factor must be 0.1–3: " + name;
-    }
-    var sessionIds = new HashSet<string>();
-    foreach (var n in sessions)
-    {
-        if (n is not JsonObject x) return "Invalid session";
-        var id = S(x["id"]);
-        if (id.Length is 0 or > 40 || !sessionIds.Add(id)) return "Invalid or duplicate session id";
-        var st = S(x["start"]); var en = S(x["end"]);
-        if (!IsDate(S(x["date"])) || !IsTime(st) || !IsTime(en) || string.CompareOrdinal(st, en) >= 0) return "Invalid session date/time: " + S(x["subject"]);
-        if (S(x["subject"]).Length > 200 || S(x["grade"]).Length > 120 || S(x["place"]).Length > 200) return "Session field too long";
-        if (x["rooms"] is not JsonArray rs) return "Session rooms missing";
-        foreach (var r in rs)
-            if (r is not JsonObject ro || S(ro["name"]).Trim().Length is 0 or > 120 || !int.TryParse(S(ro["proctors"]), out var pc) || pc < 0 || pc > 200) return "Invalid session room";
-        if (!int.TryParse(S(x["heads"]), out var hc) || hc < 0 || hc > 20 || !int.TryParse(S(x["reserves"]), out var rc) || rc < 0 || rc > 50) return "Invalid head/reserve count";
-        var prof = S(x["professorId"]);
-        if (prof.Length > 0 && !staffIds.Contains(prof)) return "Unknown professor";
-    }
-    foreach (var n in assignments)
-    {
-        if (n is not JsonObject a) return "Invalid assignment";
-        if (!sessionIds.Contains(S(a["sessionId"])) || !staffIds.Contains(S(a["staffId"])) || !Roles.Contains(S(a["role"])) || S(a["id"]).Length is 0 or > 40)
-            return "Invalid assignment";
-    }
-    // Subjects catalogue (optional section): name, grade, academic year/term and the professor who teaches it.
-    if (s["subjects"] is JsonArray subjects)
-    {
-        if (subjects.Count > 3000) return "Too many subjects";
-        var subjectIds = new HashSet<string>();
-        foreach (var n in subjects)
-        {
-            if (n is not JsonObject x) return "Invalid subject";
-            var id = S(x["id"]); var name = S(x["name"]).Trim();
-            if (id.Length is 0 or > 40 || !subjectIds.Add(id)) return "Invalid or duplicate subject id";
-            if (name.Length is 0 or > 200) return "Invalid subject name";
-            if (S(x["code"]).Length > 40 || S(x["grade"]).Length > 120 || S(x["year"]).Length > 40 || S(x["term"]).Length > 40 || S(x["dept"]).Length > 120) return "Subject field too long: " + name;
-            var prof = S(x["professorId"]);
-            if (prof.Length > 0 && !staffIds.Contains(prof)) return "Unknown professor for subject: " + name;
-        }
-    }
-    else if (s["subjects"] != null) return "Invalid subjects";
-    foreach (var n in busy)
-    {
-        if (n is not JsonObject b || !staffIds.Contains(S(b["staffId"]))) return "Invalid busy block";
-        var from = S(b["dateFrom"]); var to = S(b["dateTo"]);
-        var weekly = b["weekdays"] is JsonArray w && w.Count > 0;
-        var listed = b["dates"] is JsonArray dl && dl.Count > 0;
-        if (!weekly && !listed && !IsDate(from)) return "Busy block needs a date or weekdays";
-        if (from.Length > 0 && !IsDate(from) || to.Length > 0 && !IsDate(to)) return "Invalid busy date";
-        var st = S(b["start"]); var en = S(b["end"]);
-        if ((st.Length > 0 || en.Length > 0) && (!IsTime(st) || !IsTime(en) || string.CompareOrdinal(st, en) >= 0)) return "Invalid busy time";
-    }
-    foreach (var r in rooms)
-    {
-        if (r is not JsonObject ro || S(ro["name"]).Trim().Length is 0 or > 120) return "Invalid room";
-        if (ro["days"] is JsonNode rd && (rd is not JsonArray rda || rda.Count > 7 || rda.Any(x => !int.TryParse(S(x), out var wd) || wd < 0 || wd > 6))) return "Invalid room days";
-    }
-    if (!int.TryParse(S(settings["maxGap"]), out var gap) || gap < 0 || gap > 600) return "Invalid max gap";
-    if (!int.TryParse(S(settings["maxPerDay"]), out var mpd) || mpd < 1 || mpd > 12) return "Invalid max sessions per day";
-    if (S(settings["title"]).Length > 200 || S(settings["faculty"]).Length > 200) return "Settings text too long";
-    if (settings["deptOrder"] is JsonNode dord && (dord is not JsonArray da || da.Count > 50 || da.Any(x => x is null || S(x).Length > 80))) return "Invalid department order";
-    if (settings["site"] is JsonNode site && (site is not JsonObject || site.ToJsonString().Length > 400000)) return "Site texts too long";
-    return null;
-}
 
 // Validates an absence request and returns a normalised JSON object, or an error.
 (JsonObject? req, string? error) BuildRequest(RequestInput i, string staffId)
@@ -215,77 +133,7 @@ app.MapPublicEndpoints();
 
 app.MapAdminAuthEndpoints();
 
-// ---------- Admin: schedule state ----------
-app.MapGet("/api/admin/state", async (AppDb db) => Results.Json(Parse((await db.State.FindAsync(1))!.Json))).RequireAuthorization();
-
-app.MapPut("/api/admin/state", async (HttpContext c, AppDb db, JsonObject incoming) =>
-{
-    if (!SameOrigin(c)) return Results.StatusCode(403);
-    var problem = ValidateState(incoming);
-    if (problem != null) return Results.BadRequest(new { error = problem, code = "invalid" });
-    await gate.WaitAsync();
-    try
-    {
-        var row = (await db.State.FindAsync(1))!;
-        var state = Parse(row.Json);
-        int.TryParse(S(state["rev"]), out var rev);
-        // Optimistic concurrency: two people editing at once must not overwrite each other silently.
-        if (S(incoming["rev"]) != rev.ToString(CultureInfo.InvariantCulture))
-            return Results.Json(new { error = "The schedule was changed by someone else. Reload and try again.", code = "conflict", rev }, statusCode: 409);
-        var before = state.DeepClone().AsObject();
-        foreach (var key in new[] { "settings", "staff", "rooms", "sessions", "assignments", "busy" })
-            state[key] = incoming[key]!.DeepClone();
-        if (incoming["subjects"] is JsonArray subj) state["subjects"] = subj.DeepClone();
-        var note = S(incoming["note"]).Trim();
-        await AuditDiff(db, c, before, state, note.Length > 200 ? note[..200] : note);
-        state["rev"] = rev + 1;
-        state["updatedBy"] = UserName(c);
-        state["updatedAt"] = DateTime.UtcNow.ToString("O");
-        row.Json = state.ToJsonString();
-        await db.SaveChangesAsync();
-        return Results.Ok(new { rev = rev + 1 });
-    }
-    finally { gate.Release(); }
-}).RequireAuthorization();
-
-// ---------- Admin: reset / start over ----------
-// assignments: remove every assignment (exams stay) · schedule: exams + assignments · all: + requests, busy blocks, rooms
-// fresh: + staff (empty system; settings and admin accounts stay) · seed: restore the original sample data from seed.json.
-app.MapPost("/api/admin/reset", async (HttpContext c, AppDb db, ResetInput input) =>
-{
-    if (!SameOrigin(c)) return Results.StatusCode(403);
-    var scope = input.Scope ?? "";
-    if (scope is not ("assignments" or "schedule" or "all" or "fresh" or "seed")) return Results.BadRequest(new { error = "Invalid scope", code = "invalid" });
-    if (scope is "all" or "fresh" or "seed" && !c.User.IsInRole("dean")) return Results.StatusCode(403);
-    await gate.WaitAsync();
-    try
-    {
-        var row = (await db.State.FindAsync(1))!;
-        var state = Parse(row.Json);
-        int.TryParse(S(state["rev"]), out var rev);
-        if (scope == "seed")
-        {
-            var seed = Parse(File.ReadAllText(Path.Combine(app.Environment.ContentRootPath, "seed.json")));
-            seed["settings"] = state["settings"]!.DeepClone();
-            state = seed;
-        }
-        else
-        {
-            state["assignments"] = new JsonArray();
-            if (scope is "schedule" or "all" or "fresh") state["sessions"] = new JsonArray();
-            if (scope is "all" or "fresh") { state["requests"] = new JsonArray(); state["busy"] = new JsonArray(); state["rooms"] = new JsonArray(); }
-            if (scope == "fresh") { state["staff"] = new JsonArray(); state["subjects"] = new JsonArray(); }
-        }
-        await Audit(db, c, "reset", scope switch { "assignments" => "مسح كل التكليفات", "schedule" => "مسح الجدول (الامتحانات والتكليفات)", "all" => "بدء موسم جديد", "fresh" => "نظام فارغ تمامًا", _ => "استرجاع البيانات الأصلية" });
-        state["rev"] = rev + 1;
-        state["updatedBy"] = UserName(c);
-        state["updatedAt"] = DateTime.UtcNow.ToString("O");
-        row.Json = state.ToJsonString();
-        await db.SaveChangesAsync();
-        return Results.Ok(new { rev = rev + 1 });
-    }
-    finally { gate.Release(); }
-}).RequireAuthorization();
+app.MapAdminStateEndpoints();
 
 // ---------- Admin: absence requests ----------
 app.MapGet("/api/admin/requests/pending", async (AppDb db) =>
@@ -415,40 +263,6 @@ async Task Audit(AppDb db, HttpContext c, string kind, string note, JsonArray? a
     while (items.Count > keep) items.RemoveAt(items.Count - 1);
     await StoreSave(db, 3, store);
 }
-async Task AuditDiff(AppDb db, HttpContext c, JsonObject before, JsonObject after, string note)
-{
-    static string Key(JsonNode? a) => $"{S(a?["sessionId"])}|{S(a?["staffId"])}|{S(a?["role"])}|{S(a?["room"])}|{S(a?["cls"])}";
-    JsonArray Rows(JsonObject st, IEnumerable<JsonNode?> list)
-    {
-        var staff = st["staff"]!.AsArray().OfType<JsonObject>().GroupBy(p => S(p["id"])).ToDictionary(g => g.Key, g => g.First());
-        var sess = st["sessions"]!.AsArray().OfType<JsonObject>().GroupBy(x => S(x["id"])).ToDictionary(g => g.Key, g => g.First());
-        return new JsonArray(list.Take(1500).Select(a =>
-        {
-            staff.TryGetValue(S(a?["staffId"]), out var p); sess.TryGetValue(S(a?["sessionId"]), out var x);
-            return (JsonNode?)new JsonObject
-            {
-                ["name"] = S(p?["name"]), ["role"] = S(a?["role"]), ["room"] = S(a?["room"]), ["cls"] = S(a?["cls"]),
-                ["date"] = S(x?["date"]), ["start"] = S(x?["start"]), ["end"] = S(x?["end"]), ["subject"] = S(x?["subject"])
-            };
-        }).ToArray());
-    }
-    var oldList = before["assignments"]!.AsArray().ToList();
-    var newList = after["assignments"]!.AsArray().ToList();
-    var oldCount = oldList.GroupBy(Key).ToDictionary(g => g.Key, g => g.Count());
-    var newCount = newList.GroupBy(Key).ToDictionary(g => g.Key, g => g.Count());
-    var added = new List<JsonNode?>(); var removed = new List<JsonNode?>();
-    var seen = new Dictionary<string, int>();
-    foreach (var a in newList) { var k = Key(a); seen[k] = seen.GetValueOrDefault(k) + 1; if (seen[k] > oldCount.GetValueOrDefault(k)) added.Add(a); }
-    seen.Clear();
-    foreach (var a in oldList) { var k = Key(a); seen[k] = seen.GetValueOrDefault(k) + 1; if (seen[k] > newCount.GetValueOrDefault(k)) removed.Add(a); }
-    var other = new[] { "settings", "staff", "rooms", "sessions", "busy", "subjects" }.Where(k => !JsonNode.DeepEquals(before[k], after[k])).ToList();
-    if (added.Count == 0 && removed.Count == 0 && other.Count == 0) return;
-    var parts = other.Select(k => k switch { "settings" => "الإعدادات", "staff" => "الأعضاء", "rooms" => "القاعات", "sessions" => "الامتحانات", "subjects" => "المواد", _ => "الانشغالات" });
-    var text = note.Length > 0 ? note : added.Count + removed.Count > 0 ? "تعديل التكليفات" : "تعديل البيانات";
-    if (other.Count > 0) text += " · تغيّر: " + string.Join("، ", parts);
-    await Audit(db, c, added.Count + removed.Count > 0 ? "assign" : "data", text, Rows(after, added), Rows(before, removed));
-}
-
 app.MapGet("/api/admin/archive", async (AppDb db) =>
 {
     var store = await LoadStore(db, 2);
