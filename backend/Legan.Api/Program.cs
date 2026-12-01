@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseWebRoot("wwwroot");
-builder.Services.AddDbContext<AppDb>(o => o.UseSqlite("Data Source=legan.db"));
+builder.Services.AddDbContext<AppDb>((sp, o) => o.UseSqlite(sp.GetRequiredService<IConfiguration>().GetConnectionString("Legan") ?? "Data Source=legan.db"));
 builder.Services.AddResponseCompression(o => { o.EnableForHttps = true; });
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
@@ -731,6 +731,8 @@ app.MapGet("/api/admin/audit", async (AppDb db, int? skip, int? take) =>
 app.Run();
 
 // ---------- Types ----------
+public partial class Program;
+
 record Credentials(string? Username, string? Password);
 record UserInput(string? Username, string? Name, string? Role, string? Password);
 record PasswordChange(string? Current, string? Next);
