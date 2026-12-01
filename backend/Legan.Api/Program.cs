@@ -3,7 +3,11 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Legan.Api.Endpoints;
+using static Legan.Api.Http.HttpHelpers;
+using Legan.Application;
 using Legan.Application.Abstractions;
+using Legan.Application.Contracts;
 using Legan.Domain.Users;
 using Legan.Infrastructure;
 using Legan.Infrastructure.Persistence;
@@ -18,6 +22,7 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseWebRoot("wwwroot");
+builder.Services.AddLeganApplication();
 builder.Services.AddLeganInfrastructure(builder.Environment.ContentRootPath);
 builder.Services.AddResponseCompression(o => { o.EnableForHttps = true; });
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
@@ -71,19 +76,8 @@ using (var scope = app.Services.CreateScope())
 // ---------- Helpers ----------
 static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();
 static string S(JsonNode? n) => n?.ToString() ?? "";
-static bool IsLocal(HttpContext c) => c.Connection.RemoteIpAddress is { } ip && System.Net.IPAddress.IsLoopback(ip);
-static bool SameOrigin(HttpContext c)
-{
-    var origin = c.Request.Headers.Origin.ToString();
-    if (string.IsNullOrEmpty(origin)) return true;
-    return Uri.TryCreate(origin, UriKind.Absolute, out var u)
-        && string.Equals(u.Host, c.Request.Host.Host, StringComparison.OrdinalIgnoreCase)
-        && u.Port == (c.Request.Host.Port ?? (u.Scheme == "https" ? 443 : 80));
-}
 static bool IsDate(string s) => DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 static bool IsTime(string s) => TimeOnly.TryParseExact(s, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
-static string Today() => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, OperatingSystem.IsWindows() ? "Egypt Standard Time" : "Africa/Cairo").ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-static string UserName(HttpContext c) => c.User.FindFirst("display")?.Value ?? c.User.Identity?.Name ?? "";
 string[] Kinds = { "emergency", "leave", "teaching", "mission", "other" };
 string[] Roles = { "head", "proctor", "reserve" };
 string[] UserRoles = { "dean", "coordinator" };
@@ -217,131 +211,12 @@ string NewTrack(JsonArray requests)
 int NextSerial(JsonArray requests) => requests.Select(r => int.TryParse(S(r?["serial"]), out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
 
 var loginFailures = new ConcurrentDictionary<string, (int Count, DateTime Until)>();
-var codeFailures = new ConcurrentDictionary<string, (int Count, DateTime Until)>();
 bool Locked(ConcurrentDictionary<string, (int Count, DateTime Until)> d, string ip, int max) => d.TryGetValue(ip, out var f) && f.Count >= max && f.Until > DateTime.UtcNow;
 void Fail(ConcurrentDictionary<string, (int Count, DateTime Until)> d, string ip) =>
     d.AddOrUpdate(ip, (1, DateTime.UtcNow.AddMinutes(10)), (_, old) => (old.Until > DateTime.UtcNow ? old.Count + 1 : 1, DateTime.UtcNow.AddMinutes(10)));
-string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 var gate = app.Services.GetRequiredService<IWriteGate>(); // serialises every write to the single state row
 
-JsonObject? FindStaffByCode(JsonObject state, string? code)
-{
-    if (code == null || !Regex.IsMatch(code, @"^\d{6}$")) return null;
-    return state["staff"]!.AsArray().OfType<JsonObject>().FirstOrDefault(p => S(p["code"]) == code && S(p["active"]) != "false");
-}
-JsonObject PublicRequest(JsonNode r) => new()
-{
-    ["id"] = S(r["id"]), ["kind"] = S(r["kind"]), ["dateFrom"] = S(r["dateFrom"]), ["dateTo"] = S(r["dateTo"]),
-    ["start"] = S(r["start"]), ["end"] = S(r["end"]), ["reason"] = S(r["reason"]), ["status"] = S(r["status"]),
-    ["decisionNote"] = S(r["decisionNote"]), ["created"] = S(r["created"]),
-    ["weekdays"] = r["weekdays"]?.DeepClone() ?? new JsonArray(), ["dates"] = r["dates"]?.DeepClone() ?? new JsonArray(),
-    ["track"] = S(r["track"]), ["decidedAt"] = S(r["decidedAt"])
-};
-
-// ---------- Public API ----------
-app.MapGet("/api/public/schedule", async (AppDb db) =>
-{
-    var state = Parse((await db.State.FindAsync(1))!.Json);
-    var settings = state["settings"]!.AsObject();
-    var showNames = S(settings["publicNames"]) != "false";
-    var staff = state["staff"]!.AsArray().OfType<JsonObject>().ToDictionary(p => S(p["id"]), p => p);
-    var sessions = new JsonArray();
-    foreach (var x in state["sessions"]!.AsArray().OfType<JsonObject>())
-    {
-        var prof = staff.GetValueOrDefault(S(x["professorId"]));
-        sessions.Add(new JsonObject
-        {
-            ["id"] = S(x["id"]), ["date"] = S(x["date"]), ["start"] = S(x["start"]), ["end"] = S(x["end"]),
-            ["grade"] = S(x["grade"]), ["subject"] = S(x["subject"]), ["place"] = S(x["place"]),
-            ["professor"] = prof == null ? "" : S(prof["name"]), ["rooms"] = x["rooms"]!.DeepClone()
-        });
-    }
-    var assignments = new JsonArray();
-    if (showNames)
-        foreach (var a in state["assignments"]!.AsArray().OfType<JsonObject>())
-        {
-            var p = staff.GetValueOrDefault(S(a["staffId"]));
-            if (p == null) continue;
-            assignments.Add(new JsonObject { ["sessionId"] = S(a["sessionId"]), ["role"] = S(a["role"]), ["room"] = a["room"]?.DeepClone(), ["cls"] = a["cls"]?.DeepClone(), ["name"] = S(p["name"]), ["title"] = S(p["title"]) });
-        }
-    return Results.Json(new JsonObject
-    {
-        ["settings"] = new JsonObject { ["title"] = S(settings["title"]), ["faculty"] = S(settings["faculty"]), ["publicNames"] = showNames, ["site"] = settings["site"]?.DeepClone() ?? new JsonObject(), ["deptOrder"] = settings["deptOrder"] is JsonArray dOrd ? dOrd.DeepClone() : new JsonArray() },
-        ["sessions"] = sessions, ["assignments"] = assignments
-    });
-});
-
-app.MapPost("/api/public/me", async (HttpContext c, AppDb db, CodeInput input) =>
-{
-    var ip = Ip(c);
-    if (Locked(codeFailures, ip, 10)) return Results.Json(new { error = "Too many attempts", code = "locked" }, statusCode: 429);
-    var state = Parse((await db.State.FindAsync(1))!.Json);
-    var me = FindStaffByCode(state, input.Code);
-    if (me == null) { Fail(codeFailures, ip); return Results.Json(new { error = "Unknown code", code = "badcode" }, statusCode: 404); }
-    var id = S(me["id"]);
-    var mine = new JsonArray();
-    var all = state["assignments"]!.AsArray().OfType<JsonObject>().ToList();
-    var names = state["staff"]!.AsArray().OfType<JsonObject>().ToDictionary(p => S(p["id"]), p => S(p["name"]));
-    var mySessions = new HashSet<string>();
-    foreach (var a in all.Where(a => S(a["staffId"]) == id))
-    {
-        mine.Add(new JsonObject { ["sessionId"] = S(a["sessionId"]), ["role"] = S(a["role"]), ["room"] = a["room"]?.DeepClone(), ["cls"] = a["cls"]?.DeepClone() });
-        mySessions.Add(S(a["sessionId"]));
-    }
-    // Everyone else assigned to the same exams (head, room colleagues, reserves) so the member sees the full committee.
-    var team = new JsonArray();
-    foreach (var a in all.Where(a => mySessions.Contains(S(a["sessionId"]))))
-        team.Add(new JsonObject { ["sessionId"] = S(a["sessionId"]), ["role"] = S(a["role"]), ["room"] = a["room"]?.DeepClone(), ["cls"] = a["cls"]?.DeepClone(), ["name"] = names.GetValueOrDefault(S(a["staffId"]), ""), ["me"] = S(a["staffId"]) == id });
-    var reqs = new JsonArray();
-    foreach (var r in state["requests"]!.AsArray().OfType<JsonObject>().Where(r => S(r["staffId"]) == id)) reqs.Add(PublicRequest(r));
-    return Results.Json(new JsonObject
-    {
-        ["staff"] = new JsonObject { ["name"] = S(me["name"]), ["title"] = S(me["title"]) },
-        ["assignments"] = mine, ["team"] = team, ["requests"] = reqs, ["today"] = Today()
-    });
-});
-
-// Follow a request with its tracking code (no login needed). Returns only that request, with the member's first name.
-app.MapPost("/api/public/track", async (HttpContext c, AppDb db, CodeInput input) =>
-{
-    var ip = Ip(c);
-    if (Locked(codeFailures, ip, 10)) return Results.Json(new { error = "Too many attempts", code = "locked" }, statusCode: 429);
-    var t = (input.Code ?? "").Trim().ToUpperInvariant();
-    var state = Parse((await db.State.FindAsync(1))!.Json);
-    var req = Regex.IsMatch(t, "^[A-Z0-9]{8}$") ? state["requests"]!.AsArray().OfType<JsonObject>().FirstOrDefault(r => S(r["track"]) == t) : null;
-    if (req == null) { Fail(codeFailures, ip); return Results.Json(new { error = "Unknown tracking code", code = "badtrack" }, statusCode: 404); }
-    var staffName = state["staff"]!.AsArray().OfType<JsonObject>().Where(p => S(p["id"]) == S(req["staffId"])).Select(p => S(p["name"])).FirstOrDefault() ?? "";
-    var result = PublicRequest(req);
-    result["staffName"] = staffName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
-    return Results.Json(result);
-});
-
-app.MapPost("/api/public/requests", async (HttpContext c, AppDb db, RequestInput input) =>
-{
-    if (!SameOrigin(c)) return Results.StatusCode(403);
-    var ip = Ip(c);
-    if (Locked(codeFailures, ip, 10)) return Results.Json(new { error = "Too many attempts", code = "locked" }, statusCode: 429);
-    await gate.WaitAsync();
-    try
-    {
-        var row = (await db.State.FindAsync(1))!;
-        var state = Parse(row.Json);
-        var me = FindStaffByCode(state, input.Code);
-        if (me == null) { Fail(codeFailures, ip); return Results.Json(new { error = "Unknown code", code = "badcode" }, statusCode: 404); }
-        var requests = state["requests"]!.AsArray();
-        var myPending = requests.Count(r => S(r?["staffId"]) == S(me["id"]) && S(r?["status"]) == "pending");
-        if (myPending >= 10) return Results.Json(new { error = "Too many pending requests", code = "toomany" }, statusCode: 429);
-        var (req, error) = BuildRequest(input, S(me["id"]));
-        if (req == null) return Results.BadRequest(new { error, code = "invalid" });
-        var serial = NextSerial(requests);
-        req["id"] = "RQ-" + serial.ToString("D4"); req["serial"] = serial; req["status"] = "pending"; req["by"] = "staff"; req["track"] = NewTrack(requests);
-        requests.Insert(0, req);
-        row.Json = state.ToJsonString();
-        await db.SaveChangesAsync();
-        return Results.Ok(new { id = S(req["id"]), track = S(req["track"]) });
-    }
-    finally { gate.Release(); }
-});
+app.MapPublicEndpoints();
 
 // ---------- Admin: session & users ----------
 app.MapGet("/api/admin/session", (HttpContext c) => Results.Json(new
@@ -733,15 +608,6 @@ app.Run();
 // ---------- Types ----------
 public partial class Program;
 
-record Credentials(string? Username, string? Password);
-record UserInput(string? Username, string? Name, string? Role, string? Password);
-record PasswordChange(string? Current, string? Next);
-record CodeInput(string? Code);
-record RequestInput(string? Code, string? Kind, string? DateFrom, string? DateTo, string? Start, string? End, string? Reason, int[]? Weekdays = null, string[]? Dates = null);
-record AdminRequestInput(string? StaffId, string? Kind, string? DateFrom, string? DateTo, string? Start, string? End, string? Reason, string? Note, int[]? Weekdays = null, string[]? Dates = null);
-record DecisionInput(string? Status, string? Note);
-record ResetInput(string? Scope);
-record ArchiveInput(string? Name, string? Note);
 
 static class PasswordUtil
 {
