@@ -20,4 +20,9 @@
     </PackageReference>
     <PackageReference Include="xunit.v3" Version="4.0.3" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Legan.Domain\Legan.Domain.csproj" />
+    <ProjectReference Include="..\Legan.Application\Legan.Application.csproj" />
+    <ProjectReference Include="..\Legan.Infrastructure\Legan.Infrastructure.csproj" />
+  </ItemGroup>
 </Project>
