@@ -24,7 +24,7 @@ public class AdminStateTests
     // after the refactor they only need "400 + code invalid" (spec call #2).
     public record Case(Action<JsonObject> Mutate, Func<JsonObject, string> Message, bool ShapeCase = false);
 
-    static readonly Dictionary<string, Case> Cases = new()
+    internal static readonly Dictionary<string, Case> Cases = new()
     {
         ["missing"] = new(s => s.Remove("busy"), _ => "Missing sections"),
         ["toomuch"] = new(s => { for (var i = 0; i < 490; i++) s.Arr("rooms").Add(new JsonObject { ["name"] = "R" + i }); }, _ => "Too much data"),
