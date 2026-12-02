@@ -4,6 +4,7 @@ using Legan.Application.Abstractions;
 using Legan.Infrastructure;
 using Legan.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
 
 // LEGAN — university exam invigilation scheduler.
 // Composition root: rules live in Legan.Domain, use cases in Legan.Application, storage in Legan.Infrastructure.
@@ -32,6 +33,13 @@ builder.Services.AddAuthorization();
 var app = builder.Build();
 
 // ---------- Pipeline ----------
+// Behind Nginx every request comes from 127.0.0.1: take the visitor's address and scheme from the proxy's headers,
+// so lockouts are per visitor, setup is local-only for real, and https cookies are Secure.
+// Only loopback is trusted by default, so these headers are ignored from anywhere else.
+app.UseForwardedHeaders(new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+});
 app.Use(async (ctx, next) =>
 {
     var h = ctx.Response.Headers;
