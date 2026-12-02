@@ -24,7 +24,7 @@ public sealed class MigrationTests : IDisposable
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
-        foreach (var f in new[] { _db, _old }) try { File.Delete(f); } catch (IOException) { }
+        foreach (var f in new[] { _db, _old, _old + ".bak-v1" }) try { File.Delete(f); } catch (IOException) { }
     }
 
     static List<string> Query(string path, string sql)
@@ -53,7 +53,9 @@ public sealed class MigrationTests : IDisposable
         OldFormatDb.Create(_old, json);
         using (var db = Db(_old)) await Init(db);
         Assert.Contains(DbInitializer.BaselineMigrationId, Query(_old, "SELECT MigrationId FROM __EFMigrationsHistory"));
-        Assert.Equal([json], Query(_old, "SELECT Json FROM State WHERE Id = 1"));
+        // The data was not lost by a re-run Baseline: it was converted into the tables, the backup keeps the original row.
+        Assert.Equal(["1"], Query(_old, "SELECT COUNT(*) FROM ScheduleMeta"));
+        Assert.Equal([json], Query(_old + ".bak-v1", "SELECT Json FROM State WHERE Id = 1"));
         Assert.Equal(["0"], Query(_old, "SELECT COUNT(*) FROM Users"));
     }
 

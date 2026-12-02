@@ -198,7 +198,7 @@ public sealed class TablesRepositoryTests : IDisposable
     public async Task Empty_tables_have_no_schedule()
     {
         using var db = Db();
-        await DbInitializer.InitializeAsync(db, _seed, new SystemClock());
+        await db.Database.MigrateAsync(); // tables only: InitializeAsync would seed them
         await Assert.ThrowsAsync<InvalidOperationException>(() => Repo(db).GetStateAsync());
     }
 }
