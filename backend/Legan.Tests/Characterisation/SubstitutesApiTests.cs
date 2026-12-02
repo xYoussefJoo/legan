@@ -189,6 +189,28 @@ public class SubstitutesApiTests
     }
 
     [Fact]
+    public async Task Portal_marks_substitute_without_naming_the_excused_member()
+    {
+        var (f, admin) = await Scenario(); using var _ = f;
+        var p = await Preview(admin, "RQ-0001");
+        Assert.Equal(HttpStatusCode.OK, (await Apply(admin, ApplyBody(p))).StatusCode);
+        var item = p.Arr("items").First(i => i!["substitute"] is JsonObject)!;
+        var subId = (string)item["substitute"]!["staffId"]!;
+
+        var r = await f.Client("10.7.7.7").Post("/api/public/me", new { code = CodeOf(subId) });
+        var text = await r.Content.ReadAsStringAsync();
+        var me = JsonNode.Parse(text)!;
+        var row = me.Arr("assignments").First(a => (string)a!["sessionId"]! == (string)item["sessionId"]!)!;
+        Assert.True(row["substitute"]!.GetValue<bool>());
+        Assert.True(DateTime.TryParse((string)row["assignedAt"]!, null, System.Globalization.DateTimeStyles.RoundtripKind, out var assignedAt) && assignedAt.Year > 2000);
+        Assert.Equal(["sessionId", "role", "room", "cls", "substitute", "assignedAt"], row.AsObject().Select(x => x.Key).ToArray());
+        Assert.All(me.Arr("assignments").Where(a => a!["substitute"] is null), a => Assert.Equal(["sessionId", "role", "room", "cls"], a!.AsObject().Select(x => x.Key).ToArray()));
+        Assert.DoesNotContain((string)item["excusedName"]!, text);
+        Assert.DoesNotContain("family matter", text);
+        Assert.DoesNotContain("substituteFor", text);
+    }
+
+    [Fact]
     public async Task Anonymous_401_and_cross_origin_403()
     {
         var (f, admin) = await Scenario(); using var _ = f;
