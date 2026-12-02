@@ -3,34 +3,34 @@
   "url": "http://localhost:5190/",
   "mobile": {
     "scores": {
-      "performance": 81,
+      "performance": 76,
       "accessibility": 96,
       "best-practices": 100,
       "seo": 100,
       "agentic-browsing": 50
     },
-    "LCP": 3458.2588499999993,
-    "FCP": 1849.28725,
-    "TBT": 374,
+    "LCP": 3632.4070500000007,
+    "FCP": 2019.11325,
+    "TBT": 499,
     "CLS": 0,
-    "SI": 1936.0038311155668,
-    "bytes": 591047,
+    "SI": 2019.11325,
+    "bytes": 608010,
     "requests": 33
   },
   "desktop": {
     "scores": {
-      "performance": 97,
+      "performance": 98,
       "accessibility": 97,
       "best-practices": 100,
       "seo": 100,
       "agentic-browsing": 100
     },
-    "LCP": 1195.1143499999998,
-    "FCP": 677.46435,
-    "TBT": 0,
-    "CLS": 0.0004706264458304719,
-    "SI": 908.4069683492703,
-    "bytes": 591047,
+    "LCP": 998.7637,
+    "FCP": 582.4716999999998,
+    "TBT": 61.18230000000028,
+    "CLS": 0.0002691853925122882,
+    "SI": 754.9512023144893,
+    "bytes": 607901,
     "requests": 33
   }
 }

@@ -1,35 +1,35 @@
 {
   "base": "http://localhost:5190",
-  "at": "2026-12-01T18:48:58.595Z",
+  "at": "2026-12-02T09:34:50.514Z",
   "warmup": 20,
   "runs": 10,
   "calls": 200,
-  "note": "new build; mean of 2 alternating A/B rounds (each the median of 5 runs)",
+  "note": "current build (after review fixes); mean of 2 alternating A/B rounds (each the median of 5 runs)",
   "results": {
     "GET /api/public/schedule": {
-      "p50": 15.54,
-      "p95": 22.25,
-      "p99": 30.36
+      "p50": 15.1,
+      "p95": 18.66,
+      "p99": 23.05
     },
     "POST /api/public/me": {
-      "p50": 7.29,
-      "p95": 11.31,
-      "p99": 14.91
+      "p50": 7.08,
+      "p95": 9.13,
+      "p99": 11.15
     },
     "GET /api/admin/state": {
-      "p50": 13.5,
-      "p95": 17.36,
-      "p99": 21.09
+      "p50": 13.66,
+      "p95": 16.83,
+      "p99": 18.77
     },
     "PUT /api/admin/state": {
-      "p50": 54.61,
-      "p95": 71.06,
-      "p99": 93.14
+      "p50": 25.91,
+      "p95": 30.91,
+      "p99": 33.39
     },
     "GET /api/admin/audit": {
-      "p50": 1.5,
-      "p95": 2.25,
-      "p99": 2.9
+      "p50": 1.4,
+      "p95": 2,
+      "p99": 2.27
     }
   }
 }
