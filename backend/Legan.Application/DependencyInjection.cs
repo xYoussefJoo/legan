@@ -31,6 +31,8 @@ public static class DependencyInjection
         services.AddScoped<CreateArchive>();
         services.AddScoped<DeleteArchive>();
         services.AddScoped<GetAuditLog>();
+        services.AddScoped<PreviewSubstitutes>();
+        services.AddScoped<ApplySubstitutes>();
         return services;
     }
 }

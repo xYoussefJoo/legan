@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
+using Legan.Application.Abstractions;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,9 +15,12 @@ public sealed class LeganFactory : WebApplicationFactory<Program>
     public const string CoordUser = "coord", CoordPassword = "coord-pass-123";
 
     public string DbPath { get; }
+    readonly string? _today;
 
-    public LeganFactory(string? sourceDb = null)
+    // today: a fixed Egypt date for IClock (null = the real clock).
+    public LeganFactory(string? sourceDb = null, string? today = null)
     {
+        _today = today;
         DbPath = Path.Combine(Path.GetTempPath(), "legan-test-" + Guid.NewGuid().ToString("N") + ".db");
         if (sourceDb != null) File.Copy(sourceDb, DbPath);
     }
@@ -24,6 +29,7 @@ public sealed class LeganFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("ConnectionStrings:Legan", "Data Source=" + DbPath);
         builder.ConfigureServices(s => s.AddSingleton<IStartupFilter, FakeIpStartupFilter>());
+        if (_today != null) builder.ConfigureTestServices(s => s.AddSingleton<IClock>(new FixedClock(_today)));
     }
 
     public HttpClient Client(string ip = "127.0.0.1")

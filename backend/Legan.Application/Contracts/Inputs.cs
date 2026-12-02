@@ -10,3 +10,9 @@ public record AdminRequestInput(string? StaffId, string? Kind, string? DateFrom,
 public record DecisionInput(string? Status, string? Note);
 public record ResetInput(string? Scope);
 public record ArchiveInput(string? Name, string? Note);
+
+// Substitutes for approved excuses: preview, then apply exactly what the dean saw.
+public record SubstitutesInput(string[]? RequestIds);
+public record RequestRef(string? Id, string? Status);
+public record SubstituteDecision(string? AssignmentId, string? SubstituteId, string? SwapAssignmentId, string? SwapToId);
+public record ApplySubstitutesInput(int? Rev, RequestRef[]? Requests, SubstituteDecision[]? Decisions);
