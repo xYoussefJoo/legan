@@ -22,7 +22,7 @@ public sealed class RepositoryTests : IDisposable
     AppDb Fresh()
     {
         var db = Db();
-        DbInitializer.EnsureSeeded(db, _seed);
+        DbInitializer.InitializeAsync(db, _seed, new SystemClock()).GetAwaiter().GetResult();
         return db;
     }
 
