@@ -367,8 +367,20 @@ function portalInner(err = '') {
     <div class="ptabs" role="tablist">${tab('schedule', 'جدولي', 'calendar')}${tab('new', 'طلب عذر جديد', 'plus')}${tab('requests', 'طلباتي', 'bell', pend)}${tab('track', 'متابعة بالكود', 'search')}</div>
     <div class="ptab-body">${ui.ptab && ui.ptab !== 'schedule' ? `<button type="button" class="back-link" data-act="portalTab" data-id="schedule">${ic('arrow')} رجوع إلى جدولي</button>` : ''}${body()}</div>`;
 }
+// When this member last opened the portal on this device (read once per page load, then moved to now), so committees
+// given to them as a substitute since then are highlighted for this visit only. No storage → nothing highlighted.
+function portalSeenBefore() {
+  if (ui.seenFor !== ui.code) {
+    const key = 'legan-seen-' + ui.code;
+    ui.seenFor = ui.code; ui.seenBefore = null;     // null = storage unavailable → highlight nothing
+    try { const before = localStorage.getItem(key) || ''; localStorage.setItem(key, new Date().toISOString()); ui.seenBefore = before; } catch { /* private mode */ }
+  }
+  return ui.seenBefore;
+}
 function portalSchedule() {
   const me = ui.me; const team = me.team || [];
+  const seen = portalSeenBefore();               // '' on a first visit: every substitute committee is new
+  const isNewSub = a => a.substitute && seen !== null && String(a.assignedAt || '') > seen;
   const list = me.assignments.map(a => ({ a, s: pub.sessions.find(s => s.id === a.sessionId) })).filter(x => x.s).sort((x, y) => byTime(x.s, y.s));
   const total = list.reduce((t, x) => t + sessionMin(x.s), 0);
   const upcoming = list.filter(x => !isPast(x.s));
@@ -387,11 +399,12 @@ function portalSchedule() {
     items.forEach((x, k) => {
       if (k) { const g = toMin(x.s.start) - toMin(items[k - 1].s.end); rows += `<tr class="break-row"><td colspan="6"><span class="break-chip ${g < 0 ? 'over' : g === 0 ? 'none' : ''}">${ic('clock')} ${g < 0 ? 'تعارض في الوقت' : g === 0 ? 'لجنة متتالية مباشرة' : 'استراحة ' + fmtDuration(g)}</span></td></tr>`; }
       const { a, s } = x;
-      rows += `<tr class="${isPast(s) ? 'past' : ''}${a.role === 'reserve' ? ' is-reserve' : ''}"><td data-label="الوقت" class="nowrap"><b>${esc(timeRange(s))}</b><br><small class="muted">${fmtDuration(sessionMin(s))}</small></td><td data-label="المادة">${esc(s.subject)}<br><small class="muted">${esc(s.grade)}${s.professor ? ' · ' + esc(s.professor) : ''}</small></td><td data-label="مهمتي"><span class="pill role-${a.role}">${ROLE[a.role]}</span></td><td data-label="المكان">${place(a, s)}</td><td data-label="رئيس اللجنة الفرعية">${a.role === 'head' ? '<b>أنت</b>' : esc(headOf(s))}</td><td data-label=""><button class="btn outline sm" data-act="myCommittee" data-id="${esc(s.id)}">التفاصيل</button></td></tr>`;
+      rows += `<tr class="${isPast(s) ? 'past' : ''}${a.role === 'reserve' ? ' is-reserve' : ''}${isNewSub(a) ? ' is-new' : ''}"><td data-label="الوقت" class="nowrap"><b>${esc(timeRange(s))}</b><br><small class="muted">${fmtDuration(sessionMin(s))}</small></td><td data-label="المادة">${esc(s.subject)}<br><small class="muted">${esc(s.grade)}${s.professor ? ' · ' + esc(s.professor) : ''}</small></td><td data-label="مهمتي"><span class="pill role-${a.role}">${ROLE[a.role]}</span>${a.substitute ? ' <span class="pill sub">بديل</span>' : ''}</td><td data-label="المكان">${place(a, s)}</td><td data-label="رئيس اللجنة الفرعية">${a.role === 'head' ? '<b>أنت</b>' : esc(headOf(s))}</td><td data-label=""><button class="btn outline sm" data-act="myCommittee" data-id="${esc(s.id)}">التفاصيل</button></td></tr>`;
     });
   }
   const next = upcoming[0];
-  return `${next ? `<div class="next-duty">${ic('clock')}<div class="grow"><small>أقرب تكليف</small><b>${esc(fmtDay(next.s.date))} · ${esc(timeRange(next.s))} — ${esc(next.s.subject)}</b><span>${ROLE[next.a.role]}${next.a.room ? ' · ' + esc(next.a.room) : ''}${next.a.cls ? ' · فصل ' + num(next.a.cls) : ''}</span></div><button class="btn sm" data-act="myCommittee" data-id="${esc(next.s.id)}">تفاصيل اللجنة</button></div>` : ''}
+  const newSubs = upcoming.filter(x => isNewSub(x.a)).length;
+  return `${newSubs ? `<div class="subs-notice">${ic('users')}<span>تم تكليفك <b>بديلًا</b> في ${num(newSubs)} ${newSubs === 1 ? 'لجنة' : 'لجان'} منذ آخر زيارة — مميّزة في الجدول.</span></div>` : ''}${next ? `<div class="next-duty">${ic('clock')}<div class="grow"><small>أقرب تكليف</small><b>${esc(fmtDay(next.s.date))} · ${esc(timeRange(next.s))} — ${esc(next.s.subject)}</b><span>${ROLE[next.a.role]}${next.a.room ? ' · ' + esc(next.a.room) : ''}${next.a.cls ? ' · فصل ' + num(next.a.cls) : ''}</span></div><button class="btn sm" data-act="myCommittee" data-id="${esc(next.s.id)}">تفاصيل اللجنة</button></div>` : ''}
     <div class="stats compact five">${[['إجمالي اللجان', num(list.length)], ['الساعات', hours(total)], ['مراقبة', num(cnt('proctor'))], ['رئاسة لجنة فرعية', num(cnt('head'))], ['احتياطي', num(cnt('reserve'))]].map(([l, v]) => `<div class="stat"><small>${l}</small><strong>${v}</strong></div>`).join('')}</div>
     <div class="panel"><div class="panel-head"><h3>${ui.showPast ? 'كل اللجان من أول الامتحانات لآخرها' : `اللجان القادمة (${num(upcoming.length)})`}</h3>${done ? `<button class="btn outline sm" data-act="togglePast">${ui.showPast ? 'إخفاء اللجان المنتهية' : `عرض كل اللجان (${num(done)} منتهية)`}</button>` : ''}</div>
     ${shown.length ? `<div class="table-wrap"><table class="stack-table my-table"><thead><tr><th>الوقت</th><th>المادة</th><th>مهمتي</th><th>المكان</th><th>رئيس اللجنة الفرعية</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><strong>${list.length ? 'انتهت كل لجانك' : 'لا توجد لجان مسندة إليك حاليًا'}</strong>${list.length ? 'اضغط «عرض كل اللجان» لرؤية السجل كاملًا.' : ''}</div>`}</div>`;

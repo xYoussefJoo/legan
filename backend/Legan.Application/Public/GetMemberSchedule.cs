@@ -3,6 +3,7 @@ using Legan.Application.Abstractions;
 using Legan.Application.Common;
 using Legan.Domain.Requests;
 using Legan.Domain.Schedule;
+using Legan.Domain.Scheduling;
 using static Legan.Application.Public.PublicProjections;
 
 namespace Legan.Application.Public;
@@ -23,7 +24,10 @@ public sealed class GetMemberSchedule(IScheduleRepository repo, IAttemptLimiter 
         var mySessions = new HashSet<string>();
         foreach (var a in all.Where(a => (a.StaffId ?? "") == id))
         {
-            mine.Add(new JsonObject { ["sessionId"] = a.SessionId ?? "", ["role"] = a.Role ?? "", ["room"] = Raw(a.Room), ["cls"] = Raw(a.Cls) });
+            var row = new JsonObject { ["sessionId"] = a.SessionId ?? "", ["role"] = a.Role ?? "", ["room"] = Raw(a.Room), ["cls"] = Raw(a.Cls) };
+            // Filled as a substitute: the member sees that and when — never whom they replace or why.
+            if (a.Source == SubstitutePlanner.Source) { row["substitute"] = true; row["assignedAt"] = a.AssignedAt ?? ""; }
+            mine.Add(row);
             mySessions.Add(a.SessionId ?? "");
         }
         // Everyone else assigned to the same exams (head, room colleagues, reserves) so the member sees the full committee.

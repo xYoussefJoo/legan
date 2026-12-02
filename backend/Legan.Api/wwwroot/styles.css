@@ -2345,3 +2345,15 @@ button.tt-cell:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(2,29,
 .tt-empty>.icon{width:24px;height:24px;color:var(--gold);flex:none;margin-top:2px}
 .tt-empty b{display:block;font-size:15.5px;color:var(--brand-dark)}
 .tt-empty p{margin:4px 0 12px;font-size:14px;color:var(--muted)}
+
+/* v5.9 — substitutes for approved excuses (substitutes.js) */
+.subs-list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px;max-height:52vh;overflow:auto}
+.subs-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px;padding:10px 12px;border:1px solid var(--line,#e3e7ef);border-radius:var(--r,10px);background:#fff}
+.subs-row.warn-empty{background:var(--danger-bg);border-color:transparent}
+.subs-row.warn-nonAcademic{background:var(--warn-bg);border-color:transparent}
+.subs-who .pill{margin-inline-start:6px}
+.subs-swap{display:block;margin-top:4px;color:var(--warn)}
+.pill.sub{background:var(--brand-soft);color:var(--brand)}
+.my-table tr.is-new td{background:var(--brand-soft)}
+.subs-notice{display:flex;gap:8px;align-items:center;background:var(--brand-soft);color:var(--brand-dark);border-radius:var(--r,10px);padding:10px 14px;margin-bottom:12px}
+@media (max-width:640px){.subs-row{grid-template-columns:1fr}}

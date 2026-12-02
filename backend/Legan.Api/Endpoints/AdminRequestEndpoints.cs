@@ -16,6 +16,19 @@ public static class AdminRequestEndpoints
             return (await uc.ExecuteAsync(input, HttpHelpers.UserName(c))).ToHttp(id => Results.Ok(new { id }));
         }).RequireAuthorization();
 
+        // Substitutes for excuses: preview (changes nothing), then apply exactly what the dean confirmed.
+        app.MapPost("/api/admin/substitutes/preview", async (HttpContext c, PreviewSubstitutes uc, SubstitutesInput input) =>
+        {
+            if (!HttpHelpers.SameOrigin(c)) return Results.StatusCode(403);
+            return (await uc.ExecuteAsync(input)).ToHttp(body => Results.Json(body));
+        }).RequireAuthorization();
+
+        app.MapPost("/api/admin/substitutes/apply", async (HttpContext c, ApplySubstitutes uc, ApplySubstitutesInput input) =>
+        {
+            if (!HttpHelpers.SameOrigin(c)) return Results.StatusCode(403);
+            return (await uc.ExecuteAsync(input, HttpHelpers.UserName(c))).ToHttp(rev => Results.Ok(new { rev }));
+        }).RequireAuthorization();
+
         app.MapPatch("/api/admin/requests/{id}", async (HttpContext c, DecideRequest uc, string id, DecisionInput input) =>
         {
             if (!HttpHelpers.SameOrigin(c)) return Results.StatusCode(403);
