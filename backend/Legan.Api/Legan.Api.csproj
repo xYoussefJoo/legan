@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.11" />
+    <ProjectReference Include="..\Legan.Application\Legan.Application.csproj" />
+    <ProjectReference Include="..\Legan.Infrastructure\Legan.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

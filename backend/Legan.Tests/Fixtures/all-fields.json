@@ -1,0 +1,69 @@
+{
+  "rev": 7,
+  "updatedBy": "Dean",
+  "updatedAt": "2026-11-30T10:00:00.0000000Z",
+  "futureTop": { "x": 1 },
+  "settings": {
+    "title": "جدول المراقبات",
+    "faculty": "كلية تكنولوجيا الصناعة والطاقة",
+    "academicYear": "2026/2027",
+    "maxGap": 120,
+    "maxPerDay": 2,
+    "relax": false,
+    "publicNames": true,
+    "headTitles": ["أستاذ", "أستاذ مساعد"],
+    "site": { "about": "نص", "links": [{ "label": "x", "url": "https://example.test" }] },
+    "deptOrder": ["علوم الحاسب", "نظم المعلومات"],
+    "codeHistory": { "s1": ["111111", "222222"] },
+    "tt": { "slots": [{ "start": "09:00", "end": "11:00" }], "days": [0, 1] },
+    "examRound": { "term": "first", "kind": "final" },
+    "futureSetting": [1, "two", null]
+  },
+  "staff": [
+    {
+      "id": "s1", "name": "أحمد علي", "title": "مدرس مساعد", "category": "assistant", "dept": "علوم الحاسب",
+      "phone": "01000000000", "code": "123456", "canProctor": true, "canHead": false, "canReserve": true,
+      "factor": 1.5, "active": true, "futureStaff": { "deep": [true] }
+    },
+    {
+      "id": "s2", "name": "منى حسن", "title": null, "category": "doctor", "dept": "", "phone": "", "code": "654321",
+      "canProctor": false, "canHead": false, "canReserve": false, "factor": 1, "active": false
+    }
+  ],
+  "rooms": [
+    { "id": "r1", "name": "مدرج 1", "location": "المبنى أ", "proctors": 3, "classes": ["A", "B"], "days": [0, 1, 2], "futureRoom": 1 },
+    { "id": "r2", "name": "معمل 2", "location": "", "proctors": 1, "classes": [] }
+  ],
+  "sessions": [
+    {
+      "id": "x1", "date": "2027-01-10", "start": "09:00", "end": "11:00", "grade": "الفرقة الأولى", "subject": "برمجة 1",
+      "professorId": "s2", "place": "مدرج 1", "heads": 1, "reserves": 1, "subjectId": "sub1",
+      "round": "final", "term": "first", "examType": "written",
+      "rooms": [
+        { "name": "مدرج 1", "location": "المبنى أ", "proctors": 2, "classes": ["A"], "futureSessionRoom": "kept" },
+        { "name": "معمل 2", "proctors": 1, "classes": null }
+      ],
+      "futureSession": null
+    }
+  ],
+  "assignments": [
+    { "id": "a1", "sessionId": "x1", "staffId": "s1", "role": "proctor", "room": "مدرج 1", "cls": 2, "locked": true, "source": "manual" },
+    { "id": "a2", "sessionId": "x1", "staffId": "s1", "role": "head", "room": null, "cls": null, "locked": false, "source": "auto" },
+    { "id": "a3", "sessionId": "x1", "staffId": "s1", "role": "reserve", "futureAssignment": 3 }
+  ],
+  "busy": [
+    { "id": "b1", "staffId": "s1", "type": "teaching", "weekdays": [0, 2], "dateFrom": "", "dateTo": "", "start": "09:00", "end": "11:00", "note": "محاضرة" },
+    { "id": "b2", "staffId": "s2", "type": "other", "dates": ["2027-01-05"], "weekdays": [], "dateFrom": "2027-01-05", "dateTo": "2027-01-05", "start": "", "end": "", "note": "", "futureBusy": {} }
+  ],
+  "requests": [
+    {
+      "id": "RQ-0001", "serial": 1, "staffId": "s1", "kind": "leave", "dateFrom": "2027-01-10", "dateTo": "2027-01-12",
+      "start": "", "end": "", "reason": "إجازة", "created": "2026-11-30T10:00:00.0000000Z", "weekdays": [], "dates": [],
+      "status": "approved", "by": "admin", "track": "ABCDEFGH", "createdBy": "Dean", "decidedBy": "Dean",
+      "decidedAt": "2026-11-30T10:00:00.0000000Z", "decisionNote": "", "futureRequest": "x"
+    }
+  ],
+  "subjects": [
+    { "id": "sub1", "name": "برمجة 1", "code": "CS101", "grade": "الفرقة الأولى", "year": "2026/2027", "term": "first", "professorId": "s2", "dept": "علوم الحاسب", "type": "theory", "hours": 3, "futureSubject": 0.5 }
+  ]
+}

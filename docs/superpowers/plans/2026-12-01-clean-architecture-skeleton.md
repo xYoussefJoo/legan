@@ -194,6 +194,17 @@ Write these tests; each must pass against the old code (they describe today, so 
 - [ ] **Step 2: Run** `$env:LEGAN_GEN_FIXTURE=1; dotnet test backend/Legan.sln --filter Generate_legacy_fixture` → PASS; `legacy.db` and the four JSON files exist; `git status` shows the JSON files but not `legacy.db`.
 - [ ] **Step 3: Commit** `test: generate legacy DB fixture with the pre-refactor build`, then `git tag pre-refactor` (anyone can regenerate the fixture by checking out this tag).
 
+### Checkpoint A: Baseline health and performance (old code)
+
+Uses the owner's skills `anthropic-skills:performance-security-health` and `anthropic-skills:performance-peak` (steps 1–2 only: discover + measure). **Nothing is changed or "fixed" here**: Project 1 forbids behaviour changes, so every finding becomes a recommendation for after Project 1.
+
+**Files:** Create `backend/perf/bench.mjs` (Node 18+ `fetch`, no packages), `docs/reports/baseline/` (report PDF + `bench.json`)
+
+- [ ] **Step 1:** Start the old build on a fresh copy of the DB (`dotnet run --urls http://localhost:5190`), create the dean.
+- [ ] **Step 2: `bench.mjs`** — for each endpoint: 20 warm-up calls, then 5 runs × 200 sequential calls; record p50/p95/p99 (ms) per run and report the median run. Endpoints: GET `/api/public/schedule`, POST `/api/public/me` (valid seed code; use a fresh IP-less run so lockout is not hit), GET `/api/admin/state`, PUT `/api/admin/state` (round-trip of the GET body with the current `rev`), GET `/api/admin/audit`. Output `bench.json`.
+- [ ] **Step 3:** Run `performance-security-health` against `http://localhost:5190` + the source (headers via `curl -sI`, `dotnet list package --vulnerable`, Lighthouse only if it runs locally; passive checks only). Save the PDF as `docs/reports/baseline/legan-performance-security-report.pdf`.
+- [ ] **Step 4:** Commit `docs: baseline performance and security report`.
+
 ---
 
 ## Phase B — Build the layers
@@ -363,8 +374,16 @@ Write these tests; each must pass against the old code (they describe today, so 
 - [ ] **Step 4: Manual check.** Delete local `backend/Legan.Api/legan.db`, run `Start-LEGAN.bat`, open `/#admin`: create dean, open each admin tab, save one change, archive once, open `/#portal` with a seed code. Report what was checked.
 - [ ] **Step 5: Commit** `docs: v6.0 notes; add legacy DB compatibility test`.
 
+### Checkpoint B: After-refactor health and performance
+
+- [ ] **Step 1:** Same setup as Checkpoint A on the new build; run `bench.mjs` → `docs/reports/after/bench.json`.
+- [ ] **Step 2: Regression budget:** for every endpoint, median-run p50 and p95 must be ≤ 120% of baseline. Typed (de)serialisation of the whole state is the likely cost (`/api/public/schedule`, PUT state). If over budget: profile, fix inside the new code without changing behaviour, re-run.
+- [ ] **Step 3:** Re-run `performance-security-health` → `docs/reports/after/…pdf`; every item that was OK in the baseline must still be OK (headers, CSP, cookie flags, rate limits).
+- [ ] **Step 4:** Run `performance-peak` step 3 (audit of the 31 techniques) and write its "Not applied / Recommended next steps" into `docs/reports/after/next-steps.md` as input for Projects 2 and 3. Apply nothing without the owner's OK.
+- [ ] **Step 5:** Commit `docs: after-refactor performance and security report`.
+
 ---
 
 ## Done when
 
-All tests pass (`dotnet test backend/Legan.sln`), the legacy DB test ran (not skipped), `ArchitectureTests` hold, and the app runs from `Start-LEGAN.bat` with the admin screens working (spec, "Tests" section).
+All tests pass (`dotnet test backend/Legan.sln`), the legacy DB test ran (not skipped), `ArchitectureTests` hold, Checkpoint B is within budget with no OK→FIX regressions, and the app runs from `Start-LEGAN.bat` with the admin screens working (spec, "Tests" section).

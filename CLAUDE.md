@@ -8,24 +8,36 @@ LEGAN (لِجان) is an exam-committee and invigilation scheduler for a faculty
 
 ## Commands
 
-Run everything from `backend/Legan.Api` (requires the .NET 8 SDK):
+Requires the .NET 8 SDK (pinned by `global.json` at the repo root). From the repo root:
 
 ```
-dotnet build                                   # what Check-Build.bat does (restore + build)
-dotnet run --urls "http://localhost:5190"      # what Start-LEGAN.bat does
+dotnet build backend/Legan.sln                 # what Check-Build.bat does (restore + build)
+dotnet test backend/Legan.sln                  # the whole test suite (~2 min; each test boots its own app)
 ```
+
+Run the app from `backend/Legan.Api`: `dotnet run --urls "http://localhost:5190"` (what Start-LEGAN.bat does).
 
 - Public schedule: `http://localhost:5190`. Admin: `/#admin` (or `/#admin/<tab>`). Member portal: `/#portal` (direct link `/#portal?c=<6-digit code>`).
 - The first admin (dean) account can only be created from localhost, unless `LEGAN_SETUP_TOKEN` is set and sent as the `X-Setup-Token` header.
 - To reset to the seed data, stop the server and delete `legan.db`. It is recreated from `seed.json` on the next start.
-- There is no test suite, linter or JS build step. Frontend files are served as they are, and only `Program.cs` changes need a rebuild. The pure engines (`scheduler.js`, `ttengine.js`, `schedimport.js`) export through `module.exports` when it exists, so they can be checked in Node, e.g. `node -e "const S=require('./scheduler.js'); …"`.
+- There is no linter or JS build step. Frontend files are served as they are, and only back-end (C#) changes need a rebuild.
+- Tests (`backend/Legan.Tests`, xUnit v3): `Characterisation/` pins every endpoint's status codes and bodies through `WebApplicationFactory` (`Support/LeganFactory` gives each test its own temp DB; `X-Test-Ip` sets the client IP); `Domain/` and `Infrastructure/` are unit tests; `Legacy/` opens `legacy.db`, a database written by the pre-refactor build (git tag `pre-refactor`, gitignored; regenerate there with `LEGAN_GEN_FIXTURE=1`), and compares against the committed `expected/*.json`.
+- `backend/perf/bench.mjs` measures endpoint latency; `docs/reports/` holds the performance & security reports. The pure engines (`scheduler.js`, `ttengine.js`, `schedimport.js`) export through `module.exports` when it exists, so they can be checked in Node, e.g. `node -e "const S=require('./scheduler.js'); …"`.
 
 ## Architecture
 
-### Backend: `backend/Legan.Api/Program.cs` (single file, Minimal API)
+### Backend: `backend/` (Clean Architecture, .NET 8 Minimal API, `Legan.sln`)
+- **Projects and the dependency rule** (enforced by `ArchitectureTests`): `Legan.Domain` (no dependencies) ← `Legan.Application` ← `Legan.Infrastructure` ← `Legan.Api` (composition root; `wwwroot`, `seed.json` and `legan.db` stay here).
+  - `Legan.Domain`: typed entities for every state section (`Schedule/`, `Requests/`, `History/`, `Users/`), `ScheduleValidator` (all PUT validation messages), `RequestRules` (absence requests, tracking codes, serials), `Snapshotter`/`AuditLog`/`AssignmentDiff` (archive + audit), `StateConstants`.
+  - Every stored object derives from `JsonEntity`: fields the server does not model ride in `Extra` and round-trip unchanged, and `NullKeys` keeps "explicit null" distinct from "missing". **Always read/write documents with `LeganJson.Read<T>` / `LeganJson.ToNode`** (lenient readers: numeric strings, `"true"`/`"false"`). Raw values whose type varies (`assignments[].room/cls`, `settings.site`, `rooms[].days`, …) are `JsonElement`.
+  - `Legan.Application`: ports (`Abstractions/`: `IScheduleRepository`, `IUserRepository`, `IPasswordHasher`, `IClock`, `ISeedSource`, `IAttemptLimiter`, `IWriteGate`), use cases as plain classes (`Public/`, `Admin/`) returning `Result<T>`/`Failure`, and the request-body records (`Contracts/Inputs.cs`). The public projections (what `/api/public/*` may expose) live in `Public/PublicProjections.cs`.
+  - `Legan.Infrastructure`: `AppDb` (tables `State` and `Users`, unchanged), `JsonRowScheduleRepository` (rows 1/2/3 ⇄ entities), PBKDF2 hasher, in-memory lockouts, Egypt clock, `WriteGate`.
+  - `Legan.Api`: `Program.cs` (services, cookie auth, headers/CSP, static files) and `Endpoints/*` (thin: `SameOrigin`/dean checks, then the use case, then `Failure.ToHttp()`).
+  - Deployed behind Nginx on the same server: `UseForwardedHeaders` (first middleware) takes the visitor's IP/scheme from `X-Forwarded-For`/`X-Forwarded-Proto`, trusted from loopback only (`ProxyTests`). Lockouts, `IsLocal` (first-admin setup) and the cookie's Secure flag depend on it. Nginx must also forward `Host`, or `SameOrigin` rejects every write.
+  - `SQLitePCLRaw.bundle_e_sqlite3` is pinned in `Legan.Infrastructure` (2.1.14) to override the vulnerable native SQLite that EF Core 8 pulls in (CVE-2025-6965); check with `dotnet list backend/Legan.sln package --vulnerable --include-transitive`.
 - **All schedule data is one JSON document**, stored in `State` row `Id=1` (SQLite via EF Core, `EnsureCreated`, no migrations). Its sections are `staff`, `rooms`, `sessions` (exams), `assignments`, `busy` (teaching/busy blocks), `subjects`, `settings` and `requests`, plus `rev`, `updatedBy` and `updatedAt`. Row 2 holds the archive of approved snapshots (max 40, seeded with a baseline built from `seed.json`), and row 3 holds the audit log (max 400 entries). Admin accounts are in a separate `Users` table.
-- **The server does not schedule.** The distribution and timetabling engines run in the admin's browser. The server validates (`ValidateState`), stores the result, diffs assignments for the audit log (`AuditDiff`), and serializes every write through one `SemaphoreSlim gate`.
-- `PUT /api/admin/state` copies only an allow-list of keys (`settings, staff, rooms, sessions, assignments, busy`, plus `subjects` if present). **Adding a new top-level state section** therefore takes three changes: the copy list in `Program.cs`, `ValidateState`, and the `save()` body in `admin.js`. `requests` are never written through this endpoint, only through the `/api/public/requests` and `/api/admin/requests*` endpoints.
+- **The server does not schedule.** The distribution and timetabling engines run in the admin's browser. The server validates (`ScheduleValidator`), stores the result, diffs assignments for the audit log (`AssignmentDiff`), and serializes every write through one `IWriteGate`.
+- `PUT /api/admin/state` (`SaveAdminState`) copies only an allow-list of sections (`settings, staff, rooms, sessions, assignments, busy`, plus `subjects` if present). **Adding a new top-level state section** therefore takes four changes: a property on `ScheduleState`, the copy list in `SaveAdminState`, `ScheduleValidator`, and the `save()` body in `admin.js`. `requests` are never written through this endpoint, only through the `/api/public/requests` and `/api/admin/requests*` endpoints.
 - Optimistic concurrency: the client sends `rev`, a mismatch returns 409 `conflict`, and `admin.js` reloads the state.
 - Public endpoints (`/api/public/*`) project a limited view of the data. Phone numbers, access codes and excuse reasons must never reach the public schedule. Members authenticate with a 6-digit staff `code`, and request tracking uses an 8-character `track` code. Both are rate-limited per IP.
 - Every state-changing endpoint checks `SameOrigin(c)`. Admin auth uses a cookie with roles `dean` and `coordinator`; some actions (users, destructive resets, archive delete) are dean-only.
@@ -49,5 +61,5 @@ dotnet run --urls "http://localhost:5190"      # what Start-LEGAN.bat does
 
 - Static files are referenced with a cache-busting query (`styles.css?v=5.8`, `app.js?v=5.8`, …). Bump it in `index.html` when shipping frontend changes.
 - User-facing text is Arabic. Code, identifiers, comments and API error messages are English; the client maps error `code`s to Arabic in `errText()`.
-- Every change so far is recorded as a new `## vX.Y` section in `README-AR.md`. When `Program.cs` changes, the entry includes a note to run `Check-Build.bat`.
+- Every change so far is recorded as a new `## vX.Y` section in `README-AR.md`. When back-end (C#) code changes, the entry includes a note to run `Check-Build.bat`.
 - `seed.json` is the real 2026/27 data imported from the original Excel sheet, and it is the baseline for the "before/after" fairness comparison.
