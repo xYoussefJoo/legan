@@ -1,6 +1,6 @@
 # Smart substitutes for approved excuses — design
 
-Date: 2026-12-02 · Status: approved · Branch: `feature/smart-substitutes`
+Date: 2026-12-02 · Status: implemented (v6.1) · Branch: `feature/smart-substitutes`
 
 ## Intent
 

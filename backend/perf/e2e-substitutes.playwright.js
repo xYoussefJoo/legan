@@ -1,4 +1,8 @@
 async page => {
+  // Browser check for smart substitutes (approve → preview → confirm, cancel, «إيجاد بدلاء», portal badge).
+  // Run ONLY against a scratch database — it moves exams and creates accounts/requests:
+  //   cd backend/Legan.Api && ConnectionStrings__Legan="Data Source=<scratch>/e2e.db" dotnet run --urls http://localhost:5190
+  //   playwright-cli open http://localhost:5190/ && playwright-cli run-code --filename=backend/perf/e2e-substitutes.playwright.js
   const B = 'http://localhost:5190';
   const DAY = '2026-12-09';                       // the seed's 2026-11-22 exams, moved into the future
   const api = async (path, method = 'GET', body) => {
