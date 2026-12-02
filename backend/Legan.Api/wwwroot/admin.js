@@ -533,7 +533,7 @@ function requestCard(r) {
     <div><h3>${esc(kindLabel(r.kind))}</h3><div>${esc(periodText(r))}</div><div class="order-note" style="margin-top:8px"><strong>السبب:</strong> ${esc(r.reason)}</div>
     ${r.status !== 'pending' ? `<small class="muted" style="display:block;margin-top:8px">${r.status === 'approved' ? 'وافق' : 'رفض'}: ${esc(r.decidedBy || '')} · ${esc(fmtStamp(r.decidedAt))}${r.decisionNote ? ' — ' + esc(r.decisionNote) : ''}</small>` : ''}
     ${aff ? `<small class="warn-text" style="display:block;margin-top:8px">${num(aff)} لجنة قادمة ستتم إعادة توزيعها عند الموافقة.</small>` : ''}
-    <div class="row-actions" style="margin-top:12px">${r.status === 'pending' ? `<button class="btn sm" data-act="approve" data-id="${esc(r.id)}">${ic('check')} موافقة وإعادة التوزيع</button><button class="btn danger sm" data-act="reject" data-id="${esc(r.id)}">رفض</button>` : `<button class="btn outline sm" data-act="reopen" data-id="${esc(r.id)}">إرجاع للمراجعة</button>`}</div></div></div></article>`;
+    <div class="row-actions" style="margin-top:12px">${r.status === 'pending' ? `<button class="btn sm" data-act="approve" data-id="${esc(r.id)}">${ic('check')} موافقة واختيار البدلاء</button><button class="btn danger sm" data-act="reject" data-id="${esc(r.id)}">رفض</button>` : `${subsPending(r) ? `<button class="btn sm" data-act="findSubs" data-id="${esc(r.id)}">${ic('users')} إيجاد بدلاء</button>` : ''}<button class="btn outline sm" data-act="reopen" data-id="${esc(r.id)}">إرجاع للمراجعة</button>`}</div></div></div></article>`;
 }
 function requestsTab() {
   const f = ui.reqFilter;
@@ -541,7 +541,7 @@ function requestsTab() {
   const chip = (id, label, n) => `<button class="chip" aria-pressed="${f === id}" data-act="reqFilter" data-id="${id}">${label}${n != null ? ` (${num(n)})` : ''}</button>`;
   return `<section class="panel"><div class="panel-head"><div class="chips">${chip('pending', 'قيد المراجعة', count('pending'))}${chip('approved', 'تمت الموافقة', count('approved'))}${chip('rejected', 'مرفوضة', count('rejected'))}${chip('all', 'الكل')}</div><button class="btn sm" data-act="emergencyForm">${ic('alert')} تسجيل ظرف طارئ / حادث</button></div>
     <div class="toolbar" style="margin-bottom:10px">${searchBox('reqSearch', ui.reqTerm, 'reqsearch', 'ابحث باسم العضو أو رقم الطلب أو السبب…')}</div>
-    <p class="muted">عند الموافقة على أي عذر أو تغيير موعد يُعاد التوزيع من اليوم تلقائيًا: لجان العضو المتأثرة تُوزَّع، ثم تُوازَن الساعات والرئاسة والاحتياطي بين الجميع (الفرق ساعة أو اثنتان على الأكثر)، ويظهر تقرير بكل تغيير.</p></section>
+    <p class="muted">عند الموافقة على عذر تظهر معاينة بالبدلاء للجان العضو القادمة داخل فترة العذر: من نفس الوظيفة أولًا، ثم نفس الفئة، ثم أكاديمي آخر، والأقل ساعات أولًا. لا يتغيّر أي عضو آخر (إلا تبديل واحد موضّح عند الضرورة)، ولا يُحفظ شيء قبل «موافقة وحفظ». «حل المشاكل تلقائيًا» يعيد توزيع اللجان القادمة كلها كما هو.</p></section>
     <div id="req-list">${reqListHTML()}</div>`;
 }
 function reqListHTML() {
@@ -1177,15 +1177,10 @@ Object.assign(A, {
   exportMatrix: () => download(`جدول-المراقبات-${todayISO()}.csv`, matrixCSV()),
   exportLoads: () => { const L = idx().loads; const f = fairSummary(); download(`الأحمال-${todayISO()}.csv`, csv([['الاسم', 'الوظيفة', 'اللجان', 'الساعات', 'فرق عن المتوسط (ساعة)', 'رئيس لجنة فرعية', 'مراقب', 'احتياطي'], ...adm.staff.filter(eligible).map(p => { const l = L.get(p.id); return [p.name, p.title, l.count, (l.min / 60).toFixed(1), ((l.min - f.avg) / 60).toFixed(1), l.roles.head || 0, l.roles.proctor || 0, l.roles.reserve || 0]; })])); },
   reqFilter: el => { ui.reqFilter = el.dataset.id; $$('[data-act=reqFilter]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === ui.reqFilter)); patch($('#req-list'), reqListHTML()); },
+  // Approving opens the substitutes preview (substitutes.js); the excuse is approved only when the dean confirms it.
   approve: async el => {
     const r = adm.requests.find(x => x.id === el.dataset.id); if (!r) return;
-    try {
-      await api(`/api/admin/requests/${encodeURIComponent(r.id)}`, jsonOpts('PATCH', { status: 'approved', note: '' }));
-      await loadState();
-      toast(`تمت الموافقة على ${r.id}.`, 'success');
-      refreshAdmin();
-      await reconcile(`إعادة توزيع لجان ${staffName(r.staffId)}`);
-    } catch (e) { toast(errText(e), 'error'); }
+    await A.subsPreview([r.id], { approving: true });
   },
   reject: el => openDialog(`<h2>رفض الطلب ${esc(el.dataset.id)}</h2><form class="stack" data-form="reject" data-id="${esc(el.dataset.id)}" style="margin-top:16px"><label class="field"><span>سبب الرفض (يظهر للعضو)</span><textarea name="note" required maxlength="500"></textarea></label><button class="btn danger block">رفض</button></form>`, { small: true, label: 'رفض' }),
   reopen: async el => {
@@ -1278,7 +1273,7 @@ Object.assign(F, {
       const r = await api('/api/admin/requests', jsonOpts('POST', d));
       await loadState(); closeDialog(); refreshAdmin();
       toast(`تم تسجيل ${r.id}.`, 'success');
-      await reconcile(`إعادة توزيع لجان ${staffName(d.staffId)}`);
+      await A.subsPreview([r.id]);
     } catch (e) { toast(errText(e), 'error'); }
   },
   busy: async form => {
