@@ -104,7 +104,9 @@ public class RulesParityTests
         {
             var script = Path.Combine(dir, "parity.js"); File.WriteAllText(script, Script);
             var state = Path.Combine(dir, "state.json"); File.WriteAllText(state, stateJson);
-            var engine = Path.Combine(Paths.Api, "wwwroot", "scheduler.js");
+            // Static export serves the classic engines from wwwroot/legacy (the old layout kept them at wwwroot root).
+            var engine = Path.Combine(Paths.Api, "wwwroot", "legacy", "scheduler.js");
+            if (!File.Exists(engine)) engine = Path.Combine(Paths.Api, "wwwroot", "scheduler.js");
             var psi = new ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             psi.ArgumentList.Add(script); psi.ArgumentList.Add(engine); psi.ArgumentList.Add(state);
             Process p;

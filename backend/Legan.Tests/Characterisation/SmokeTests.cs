@@ -28,7 +28,7 @@ public class SmokeTests
         Assert.Equal("DENY", Header(r, "X-Frame-Options"));
         Assert.Equal("strict-origin-when-cross-origin", Header(r, "Referrer-Policy"));
         Assert.Equal("camera=(), microphone=(), geolocation=()", Header(r, "Permissions-Policy"));
-        Assert.Equal("default-src 'self'; img-src 'self' data: blob:; script-src 'self'; " +
+        Assert.Equal("default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; " +
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'", Header(r, "Content-Security-Policy"));
         Assert.Equal("no-cache", Header(r, "Cache-Control"));

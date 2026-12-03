@@ -48,7 +48,9 @@ app.Use(async (ctx, next) =>
     h["Referrer-Policy"] = "strict-origin-when-cross-origin";
     h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
     h["Content-Security-Policy"] =
-        "default-src 'self'; img-src 'self' data: blob:; script-src 'self'; " +
+        // Next.js static export emits inline bootstrap/hydration scripts; hashes would change with every build,
+        // so scripts from this origin plus inline scripts are allowed. Everything else stays self-only.
+        "default-src 'self'; img-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; " +
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
         "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
     await next();

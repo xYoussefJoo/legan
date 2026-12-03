@@ -20,9 +20,9 @@ Run the app from `backend/Legan.Api`: `dotnet run --urls "http://localhost:5190"
 - Public schedule: `http://localhost:5190`. Admin: `/#admin` (or `/#admin/<tab>`). Member portal: `/#portal` (direct link `/#portal?c=<6-digit code>`).
 - The first admin (dean) account can only be created from localhost, unless `LEGAN_SETUP_TOKEN` is set and sent as the `X-Setup-Token` header.
 - To reset to the seed data, stop the server and delete `legan.db`. It is recreated from `seed.json` on the next start.
-- There is no linter or JS build step. Frontend files are served as they are, and only back-end (C#) changes need a rebuild.
+- Frontend dev: from `frontend/`, run `npm run dev` (port 3000, proxies `/api/*` to `:5190`). Production: `npm run build` (static export to `out/`) then `npm run deploy` (clean-copies it into `backend/Legan.Api/wwwroot`). `wwwroot` is generated output — edit `frontend/` instead.
 - Tests (`backend/Legan.Tests`, xUnit v3): `Characterisation/` pins every endpoint's status codes and bodies through `WebApplicationFactory` (`Support/LeganFactory` gives each test its own temp DB; `X-Test-Ip` sets the client IP); `Domain/` and `Infrastructure/` are unit tests; `Legacy/` opens `legacy.db`, a database written by the pre-refactor build (git tag `pre-refactor`, gitignored; regenerate there with `LEGAN_GEN_FIXTURE=1`), and compares against the committed `expected/*.json`.
-- `backend/perf/bench.mjs` measures endpoint latency; `docs/reports/` holds the performance & security reports. The pure engines (`scheduler.js`, `ttengine.js`, `schedimport.js`) export through `module.exports` when it exists, so they can be checked in Node, e.g. `node -e "const S=require('./scheduler.js'); …"`.
+- `backend/perf/bench.mjs` measures endpoint latency; `docs/reports/` holds the performance & security reports. The pure engines (`scheduler.js`, `ttengine.js`, `schedimport.js`) export through `module.exports` when it exists, so they can be checked in Node, e.g. `node -e "const S=require('./frontend/public/legacy/scheduler.js'); …"`.
 
 ## Architecture
 
@@ -43,10 +43,12 @@ Run the app from `backend/Legan.Api`: `dotnet run --urls "http://localhost:5190"
 - Every state-changing endpoint checks `SameOrigin(c)`. Admin auth uses a cookie with roles `dean` and `coordinator`; some actions (users, destructive resets, archive delete) are dean-only.
 - Date format is `yyyy-MM-dd`, time format is `HH:mm`, weekday `0` is Sunday, and "today" is in Egypt time.
 
-### Frontend: `backend/Legan.Api/wwwroot` (vanilla JS, no libraries, no bundler)
-- **Load order matters.** `index.html` loads classic `defer` scripts that share one global scope: `scheduler → importer → schedimport → app → admin → wizard → fairness → subjects → ttengine → timetable → excuses → build2 → roomdays → xlsx → flow → nav-groups → selectx`. Later files use globals from earlier ones (`adm`, `ui`, `Sched`, `TT`, `esc`, `norm`, …).
-- **Watch for global name collisions.** A duplicate top-level `const` breaks the whole script. A duplicate `function` silently overrides the earlier one; this happened in v2.3, when `reviewHTML` in `wizard.js` overrode the one in `app.js`. Search all of `wwwroot` before adding a top-level name.
-- **Event delegation, no inline handlers** (the CSP is `script-src 'self'`). Markup uses `data-act`, `data-form`, `data-change` and `data-input`, which dispatch to the action tables `A`, `F`, `C` and `I` defined in `app.js`. Other files add to them with `Object.assign(A, {...})`, and view state lives in `ui` (also extended with `Object.assign(ui, …)`).
+### Frontend: `frontend/` (Next.js shell + classic JS, no libraries, no bundler)
+- **One frontend tree.** `frontend/` is the single source. `app/page.tsx` mounts the classic shell; `components/LegacyScripts.tsx` loads `public/legacy/*.js`; `/guide` and `/signup` are React pages. `npm run build` produces a static export in `out/`, and `npm run deploy` replaces `backend/Legan.Api/wwwroot`. Do not edit `wwwroot` by hand.
+- The dev-only proxy (`app/api/[...path]/route.ts`) forwards `/api/*` to `LEGAN_API_URL` and rewrites `Origin`/`Referer` for the backend's `SameOrigin()` guard. `scripts/build.mjs` parks it during export, so production `/api/*` calls hit the .NET API directly on the same origin.
+- **Load order matters.** `LegacyScripts.tsx` appends the classic scripts so they share one global scope: `scheduler → importer → schedimport → app → admin → wizard → fairness → subjects → ttengine → timetable → excuses → substitutes → build2 → roomdays → xlsx → flow → nav-groups → selectx`. Later files use globals from earlier ones (`adm`, `ui`, `Sched`, `TT`, `esc`, `norm`, …).
+- **Watch for global name collisions.** A duplicate top-level `const` breaks the whole script. A duplicate `function` silently overrides the earlier one; this happened in v2.3, when `reviewHTML` in `wizard.js` overrode the one in `app.js`. Search all of `public/legacy` before adding a top-level name.
+- **Event delegation, no inline handlers.** Markup uses `data-act`, `data-form`, `data-change` and `data-input`, which dispatch to the action tables `A`, `F`, `C` and `I` defined in `app.js`. Other files add to them with `Object.assign(A, {...})`, and view state lives in `ui` (also extended with `Object.assign(ui, …)`). The CSP allows `'unsafe-inline'` only because the Next static export emits bootstrap scripts; app code still follows this rule.
 - **Rendering:** `render()` replaces `#app.innerHTML` from string templates (always escape with `esc()`); `patch()` re-renders a sub-region. Hash routing: `#admin/<tab>`, `#portal/<tab>`, anything else is the public site (`viewFor()`). Admin tabs are defined in `TABS` (`admin.js`), then regrouped and reordered by `nav-groups.js`. `flow.js` draws the workflow breadcrumb.
 - Admin edits mutate `adm` in memory, then call `save(msg, note)`, which sends a `PUT` with the full editable state.
 - Engines and modules:
@@ -61,7 +63,7 @@ Run the app from `backend/Legan.Api`: `dotnet run --urls "http://localhost:5190"
 
 ## Conventions
 
-- Static files are referenced with a cache-busting query (`styles.css?v=5.8`, `app.js?v=5.8`, …). Bump it in `index.html` when shipping frontend changes.
+- Next.js hashes its own `_next/static/*` chunks; classic files under `/legacy/*` are served with `no-cache`. No manual `?v=` bump is needed.
 - User-facing text is Arabic. Code, identifiers, comments and API error messages are English; the client maps error `code`s to Arabic in `errText()`.
 - Every change so far is recorded as a new `## vX.Y` section in `README-AR.md`. When back-end (C#) code changes, the entry includes a note to run `Check-Build.bat`.
 - `seed.json` is the real 2026/27 data imported from the original Excel sheet, and it is the baseline for the "before/after" fairness comparison.
