@@ -8,7 +8,9 @@ namespace Legan.Infrastructure.Persistence;
 
 // Stores the schedule, archive and audit log in real tables (spec 7.4). Reads keep a copy of the rows they returned;
 // SaveChangesAsync diffs each staged document against that copy and writes only the changed rows, in one transaction.
-public sealed class TablesScheduleRepository(AppDb db, ISeedSource seed, IClock clock) : IScheduleRepository
+// With a ScheduleCache (the app registers one) the rows are kept in memory after the first load and replaced by each
+// save, so reads skip the 9-table load; every caller still gets its own document, mapped from the rows.
+public sealed class TablesScheduleRepository(AppDb db, ISeedSource seed, IClock clock, ScheduleCache? cache = null) : IScheduleRepository
 {
     const string ArchiveKey = "archive", AuditKey = "audit";
 
@@ -21,7 +23,9 @@ public sealed class TablesScheduleRepository(AppDb db, ISeedSource seed, IClock 
     public async Task<ScheduleState> GetStateAsync()
     {
         if (_stagedState != null) return ScheduleMapper.ToState(_stagedState);
-        _state = await LoadStateAsync() ?? throw new InvalidOperationException("The schedule tables are empty.");
+        var seen = cache?.Current;
+        _state = seen ?? await LoadStateAsync() ?? throw new InvalidOperationException("The schedule tables are empty.");
+        if (seen == null) cache?.Fill(null, _state);
         return ScheduleMapper.ToState(_state);
     }
 
@@ -69,7 +73,11 @@ public sealed class TablesScheduleRepository(AppDb db, ISeedSource seed, IClock 
 
             await db.SaveChangesAsync();
 
-            if (_stagedState != null) (_state, _stagedState) = (_stagedState, null);
+            if (_stagedState != null)
+            {
+                cache?.Set(_stagedState);
+                (_state, _stagedState) = (_stagedState, null);
+            }
             if (_stagedArchive != null) (_archive, _stagedArchive) = (_stagedArchive, null);
             if (_stagedAudit != null) (_audit, _stagedAudit) = (_stagedAudit, null);
         }

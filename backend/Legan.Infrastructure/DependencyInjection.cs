@@ -16,6 +16,7 @@ public static class DependencyInjection
     public static IServiceCollection AddLeganInfrastructure(this IServiceCollection services, string contentRoot)
     {
         services.AddDbContext<AppDb>((sp, o) => o.UseSqlite(sp.GetRequiredService<IConfiguration>().GetConnectionString("Legan") ?? "Data Source=legan.db"));
+        services.AddSingleton<ScheduleCache>();
         services.AddScoped<IScheduleRepository, TablesScheduleRepository>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
