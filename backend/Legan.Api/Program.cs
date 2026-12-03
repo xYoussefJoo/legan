@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseWebRoot("wwwroot");
+builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);   // no "Server: Kestrel" banner
 builder.Services.AddLeganApplication();
 builder.Services.AddLeganInfrastructure(builder.Environment.ContentRootPath);
 builder.Services.AddResponseCompression(o => { o.EnableForHttps = true; });
@@ -62,7 +63,11 @@ app.UseStaticFiles(new StaticFileOptions
     OnPrepareResponse = ctx =>
     {
         var path = ctx.Context.Request.Path.Value ?? "";
-        ctx.Context.Response.Headers.CacheControl = path.StartsWith("/assets/") ? "public,max-age=604800" : "no-cache";
+        // Next.js puts a content hash in every /_next/static/ file name, so a new build always gets new URLs.
+        ctx.Context.Response.Headers.CacheControl =
+            path.StartsWith("/_next/static/") ? "public,max-age=31536000,immutable"
+            : path.StartsWith("/assets/") ? "public,max-age=604800"
+            : "no-cache";
     }
 });
 app.UseAuthentication();
