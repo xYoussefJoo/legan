@@ -170,19 +170,14 @@ public class AdminStateTests
     [Fact]
     public async Task Stored_unvalidated_values_do_not_break_the_app()
     {
-        using var f = new LeganFactory();
-        var admin = await f.AdminAsync();
-        var s = await admin.GetState();
+        var s = SeedData.Load();
         s["settings"]!["relax"] = "yes";
         Staff0(s)["active"] = "yes";
-        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + f.DbPath))
-        {
-            conn.Open();
-            var cmd = conn.CreateCommand();
-            cmd.CommandText = "UPDATE State SET Json = $j WHERE Id = 1";
-            cmd.Parameters.AddWithValue("$j", s.ToJsonString());
-            Assert.Equal(1, cmd.ExecuteNonQuery());
-        }
+        var old = Path.Combine(Path.GetTempPath(), "legan-old-" + Guid.NewGuid().ToString("N") + ".db");
+        OldFormatDb.Create(old, s.ToJsonString());
+        using var f = new LeganFactory(old);
+        File.Delete(old);
+        var admin = await f.AdminAsync();
         Assert.Equal(HttpStatusCode.OK, (await f.Client().GetAsync("/api/public/schedule")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await f.Client().Post("/api/public/me", new { code = (string)Staff0(s)["code"]! })).StatusCode);
         var stored = await admin.GetState();

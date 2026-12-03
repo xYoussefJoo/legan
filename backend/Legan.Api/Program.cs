@@ -70,7 +70,7 @@ app.UseAuthorization();
 
 using (var scope = app.Services.CreateScope())
 {
-    DbInitializer.EnsureSeeded(scope.ServiceProvider.GetRequiredService<AppDb>(), scope.ServiceProvider.GetRequiredService<ISeedSource>());
+    await DbInitializer.InitializeAsync(scope.ServiceProvider.GetRequiredService<AppDb>(), scope.ServiceProvider.GetRequiredService<ISeedSource>(), scope.ServiceProvider.GetRequiredService<IClock>());
 }
 
 // ---------- Endpoints ----------

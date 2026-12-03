@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Legan.Domain.Serialization;
 using Legan.Infrastructure.Persistence;
+using Legan.Infrastructure.Persistence.Tables;
 using Legan.Infrastructure.Seed;
 using Legan.Infrastructure.Time;
 using Legan.Tests.Legacy;
@@ -17,19 +18,20 @@ public sealed class RepositoryTests : IDisposable
     readonly FileSeedSource _seed = new(Paths.Api);
 
     AppDb Db() => new(new DbContextOptionsBuilder<AppDb>().UseSqlite("Data Source=" + _db).Options);
-    JsonRowScheduleRepository Repo(AppDb db) => new(db, _seed, new SystemClock());
+    TablesScheduleRepository Repo(AppDb db) => new(db, _seed, new SystemClock());
 
     AppDb Fresh()
     {
         var db = Db();
-        DbInitializer.EnsureSeeded(db, _seed);
+        DbInitializer.InitializeAsync(db, _seed, new SystemClock()).GetAwaiter().GetResult();
         return db;
     }
 
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
-        try { File.Delete(_db); } catch (IOException) { }
+        foreach (var f in Directory.GetFiles(Path.GetDirectoryName(_db)!, Path.GetFileName(_db) + "*"))
+            try { File.Delete(f); } catch (IOException) { }
     }
 
     [Fact]
@@ -37,7 +39,7 @@ public sealed class RepositoryTests : IDisposable
     {
         using var db = Fresh();
         JsonAssert.Equal(SeedData.Load(), LeganJson.ToNode(await Repo(db).GetStateAsync()));
-        Assert.Equal(SeedData.Load().ToJsonString(), JsonNode.Parse((await db.State.FindAsync(1))!.Json)!.ToJsonString());
+        Assert.Equal(SeedData.Load()["staff"]!.AsArray().Count, await db.Set<StaffRow>().CountAsync());
     }
 
     [Fact]
@@ -65,7 +67,8 @@ public sealed class RepositoryTests : IDisposable
         }
         using (var db = Db())
         {
-            Assert.NotNull(await db.State.FindAsync(2));   // saved immediately, as before
+            Assert.True(await db.Set<StoreMetaRow>().AnyAsync(m => m.Key == "archive"));   // saved immediately, as before
+            Assert.Equal(1, await db.Set<ArchiveSnapshotRow>().CountAsync());
             Assert.Single((await Repo(db).GetArchiveAsync()).Items!);
         }
     }
@@ -75,7 +78,8 @@ public sealed class RepositoryTests : IDisposable
     {
         using var db = Fresh();
         Assert.Empty((await Repo(db).GetAuditAsync()).Items!);
-        Assert.Equal("""{"items":[]}""", (await db.State.FindAsync(3))!.Json);
+        Assert.True(await db.Set<StoreMetaRow>().AnyAsync(m => m.Key == "audit"));
+        Assert.Equal(0, await db.Set<AuditEntryRow>().CountAsync());
     }
 
     [Fact]

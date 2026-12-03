@@ -60,6 +60,8 @@ public sealed class LeganFactory : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         SqliteConnection.ClearAllPools();
-        try { File.Delete(DbPath); } catch (IOException) { }
+        // The database and any .bak-v1 backup the first start made of an old-format copy.
+        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(DbPath)!, Path.GetFileName(DbPath) + "*"))
+            try { File.Delete(file); } catch (IOException) { }
     }
 }
