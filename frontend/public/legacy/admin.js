@@ -771,7 +771,7 @@ function codeRows() {
 function codesTab() {
   const chip = (id, label, n) => `<button class="chip" aria-pressed="${ui.codeCat === id}" data-act="codeCat" data-id="${id}">${label} (${num(n)})</button>`;
   return `<section class="panel"><div class="panel-head"><div><h2>أكواد دخول الأعضاء</h2><small class="muted">كل عضو يدخل بكوده من «بوابة الأعضاء»: <span dir="ltr">${esc(siteUrl())}#portal</span></small></div>
-    <div class="row-actions"><button class="btn sm" data-act="exportCodes">${ic('download')} تصدير Excel</button><button class="btn outline sm" data-act="printCards">${ic('print')} طباعة كروت</button><button class="btn outline sm" data-act="printCodes">${ic('print')} طباعة كشف</button><button class="btn outline sm" data-act="copyLink">نسخ رابط الصفحة</button></div></div>
+    <div class="row-actions"><button class="btn sm" data-act="exportCodes">${ic('download')} تصدير Excel</button><button class="btn outline sm" data-act="printCards">${ic('print')} طباعة كروت</button><button class="btn outline sm" data-act="printCodes">${ic('print')} طباعة كشف</button><button class="btn outline sm" data-act="copyLink">نسخ رابط الصفحة</button>${isDean() ? `<button class="btn danger sm" data-act="regenAllCodes">${ic('swap')} أكواد جديدة للجميع</button>` : ''}</div></div>
     <div class="chips">${chip('eligible', 'المشاركون', adm.staff.filter(eligible).length)}${chip('all', 'الكل', adm.staff.length)}${CATS.map(([id, l]) => chip(id, l, adm.staff.filter(p => p.category === id).length)).join('')}</div>
     <div class="toolbar" style="margin-top:12px">${searchBox('codeSearch', ui.codeTerm, 'codesearch', 'ابحث بالاسم أو الكود أو الموبايل…')}</div>
     <p class="muted" style="margin-top:8px">زر «واتساب» يظهر لمن له رقم موبايل ويفتح رسالة جاهزة فيها الكود ورابط دخول مباشر. الأكواد سرية: الكشف والكروت للتوزيع اليدوي فقط.</p></section>
@@ -1148,6 +1148,14 @@ Object.assign(A, {
   printCards: () => printHTML('كروت أكواد الدخول (سري)', `<div class="code-cards">${codesList().map(cardHTML).join('')}</div>`, { signatures: false }),
   printCard: el => printHTML('كارت كود الدخول', `<div class="code-cards">${cardHTML(idx().staff.get(el.dataset.id))}</div>`, { signatures: false }),
   newCode: async el => { const p = idx().staff.get(el.dataset.id); if (!(await ask(`إصدار كود جديد لـ «${p.name}»؟ الكود القديم لن يعمل.`, 'إصدار', false))) return; p.code = genCode(); if (await save(`الكود الجديد: ${p.code}`)) refreshAdmin(); },
+  // Dean only: replace every member's code at once (e.g. before go-live, or after the codes leaked). genCode() keeps every
+  // old code in codeHistory, so none is ever given out again.
+  regenAllCodes: async () => {
+    if (!isDean()) return;
+    if (!(await ask(`إصدار أكواد جديدة لكل الأعضاء (${num(adm.staff.length)} عضو)؟ كل الأكواد الحالية ستتوقف فورًا، وبعدها لازم توزّع الأكواد الجديدة (تصدير Excel أو طباعة الكروت).`, 'إصدار أكواد جديدة'))) return;
+    for (const p of adm.staff) p.code = genCode();
+    if (await save(`تم إصدار ${num(adm.staff.length)} كود جديد. وزّعها الآن من «تصدير Excel» أو «طباعة كروت».`)) refreshAdmin();
+  },
   logoRemove: async () => { adm.settings.site = { ...(adm.settings.site || {}), logo: '' }; if (await save('تم حذف اللوجو.')) { pub.settings.site = adm.settings.site; render(); } },
   addHeadTitle: () => {
     const inp = $('#new-title'); const t = String(inp?.value || '').trim(); if (!t) return;
